@@ -265,13 +265,18 @@ def _build_segments_from_script(script: dict) -> list[dict]:
     return segs
 
 
-def _module_segments(module: str, date: str) -> list[dict]:
+def _module_segments(module: str, date: str) -> tuple[list[dict], dict]:
     mp = module_data_dir(module, date) / "audio_manifest.json"
     manifest = read_json(mp) if mp.exists() else None
     if manifest and manifest.get("segments"):
         return manifest["segments"], manifest
+    # 首次构建（全新 checkout 无模块 manifest）：从 script.json 生成 segments，
+    # 并返回带 segments 的非空 manifest，使 process_module 能回写 audio_manifest.json。
+    # 否则 process_module 的 `if manifest:` 因空 dict 为 falsy 而跳过写入，
+    # 后续 timeline 阶段各模块 build_timeline.py 读取 audio_manifest.json 会 FileNotFoundError。
     script = read_json(module_data_dir(module, date) / "script.json")
-    return _build_segments_from_script(script or {}), {}
+    segs = _build_segments_from_script(script or {})
+    return segs, {"segments": segs}
 
 
 def process_module(module: str, date: str, *, voice: str, speed: float, pitch: float,
