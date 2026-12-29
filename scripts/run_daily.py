@@ -107,9 +107,15 @@ def stage_gate(date: str, args) -> int:
 
 
 def stage_scripts(date: str, force: bool) -> None:
-    """五模块原生 scripts 阶段（并行，互相独立）。"""
+    """五模块原生 scripts 阶段（LLM 解说词生成）。
+
+    默认串行（max_workers=1）：Agnes 基础 RPM 低，5 模块并行会瞬时打满配额
+    （HTTP 429 请登录platform进行实名认证以获取更高rpm）。串行 + 多 key 轮换
+    保证同一时刻至多 1 个并发调用，规避突发限流。可用 SCRIPTS_CONCURRENCY 调大。
+    """
+    conc = int(os.environ.get("SCRIPTS_CONCURRENCY", "1"))
     errors: dict[str, str] = {}
-    with ThreadPoolExecutor(max_workers=5) as ex:
+    with ThreadPoolExecutor(max_workers=conc) as ex:
         futs = {ex.submit(scripts_module, m, date, force): m for m in MODULES}
         for fut in as_completed(futs):
             m = futs[fut]
