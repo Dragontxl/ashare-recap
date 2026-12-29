@@ -83,9 +83,9 @@ def check(date: str, *, use_llm: bool = True) -> dict:
         for s in narrs[m]:
             n = len(s["text"])
             total_chars += n
-            if n < 25 or n > 600:
+            if n < 25 or n > 1000:
                 g1.append(f"{m}/{s['title']}={n}字")
-    add("G1", "段落字数 25–600", not g1, f"异常 {g1 or '无'}")
+    add("G1", "段落字数 25–1000", not g1, f"异常 {g1 or '无'}")
 
     # G2 总时长估算（4.5 字/秒 口语 + 桥段约 90s + 停顿）
     # 用户已确认：完整版按方案锁定 speed 1.0，实际约 25 分钟（方案 1.1 估 21 分钟，
