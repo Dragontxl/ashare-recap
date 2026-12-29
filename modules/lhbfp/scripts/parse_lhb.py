@@ -63,11 +63,33 @@ def parse_tables(text: str) -> list[list[list[str]]]:
     return tables
 
 
-def find_table(tables: list[list[list[str]]], header: list[str]) -> list[list[str]] | None:
+def find_table(tables: list[list[list[str]]], header: list[str]) -> tuple[list[list[str]] | None, dict[str, int]]:
+    """匹配表头包含 header 各列名（顺序无关、含包容差），返回 (table, 全部列名→索引)。
+
+    返回的 idx 覆盖该表全部表头列（含「涨跌幅/异动原因/备注」等），供 parse_rank_rows
+    按名取列。源文表格列可能插入「板块」列（净买入额从索引2移到索引3），因此按列名定位。
+    """
     for t in tables:
-        if t and t[0][: len(header)] == header:
-            return t
-    return None
+        if not t or len(t[0]) < 3:
+            continue
+        hdr = t[0]
+        idx: dict[str, int] = {}
+        for i, c in enumerate(hdr):
+            if c:
+                idx[c] = i
+        # 必需列：精确存在或互为子串（如「净买入额(万元)」）
+        ok = True
+        for name in header:
+            if name in idx:
+                continue
+            alias = next((c for c in idx if name in c or c in name), None)
+            if alias is None:
+                ok = False
+                break
+            idx[name] = idx[alias]
+        if ok:
+            return t, idx
+    return None, {}
 
 
 def _is_date_cell(c: str) -> bool:
@@ -83,21 +105,29 @@ def find_trend_table(tables: list[list[list[str]]]) -> list[list[str]] | None:
     return None
 
 
-def parse_rank_rows(table: list[list[str]], net_col: int) -> list[dict]:
+def parse_rank_rows(table: list[list[str]], idx: dict[str, int], net_name: str) -> list[dict]:
+    """按列名索引解析榜单行（兼容有无「板块」列、列序变化）。net_name 指定金额列名。"""
+    seq_i = idx.get("序号", 0)
+    name_i = idx.get("股票名称", 1)
+    net_i = idx.get(net_name, 2)
+    chg_i = idx.get("涨跌幅", None)
+    reason_i = idx.get("异动原因", None) or idx.get("备注", None)
     rows = []
     for r in table[1:]:
-        if len(r) < 5:
+        if len(r) <= max(seq_i, name_i, net_i):
             continue
-        net = r[net_col]
+        net = r[net_i]
+        change = r[chg_i] if (chg_i is not None and chg_i < len(r)) else ""
+        reason = r[reason_i] if (reason_i is not None and reason_i < len(r)) else ""
         rows.append(
             {
-                "rank": int(r[0]) if r[0].isdigit() else len(rows) + 1,
-                "name": r[1],
+                "rank": int(r[seq_i]) if r[seq_i].isdigit() else len(rows) + 1,
+                "name": r[name_i],
                 "net": net,
                 "netYi": net_yi(net),
-                "change": r[3],
-                "changePct": change_pct(r[3]),
-                "reason": r[4],
+                "change": change,
+                "changePct": change_pct(change),
+                "reason": reason,
             }
         )
     return rows
@@ -306,16 +336,16 @@ def main() -> int:
     exits = [s.strip() for s in exits_m.group(1).split("、")] if exits_m else []
 
     # 2-4. 榜单
-    net_buy_t = find_table(tables, ["序号", "股票名称", "净买入额"])
-    net_sell_t = find_table(tables, ["序号", "股票名称", "净卖出额"])
-    org_buy_t = find_table(tables, ["序号", "股票名称", "机构净额"])
-    org_sell_t = find_table(tables, ["序号", "股票名称", "机构净卖出额"])
+    net_buy_t, ni = find_table(tables, ["序号", "股票名称", "净买入额"])
+    net_sell_t, si = find_table(tables, ["序号", "股票名称", "净卖出额"])
+    org_buy_t, ob = find_table(tables, ["序号", "股票名称", "机构净额"])
+    org_sell_t, osi = find_table(tables, ["序号", "股票名称", "机构净卖出额"])
     trend_t = find_trend_table(tables)
 
-    net_buy = parse_rank_rows(net_buy_t, 2) if net_buy_t else []
-    net_sell = parse_rank_rows(net_sell_t, 2) if net_sell_t else []
-    org_buy = parse_rank_rows(org_buy_t, 2) if org_buy_t else []
-    org_sell = parse_rank_rows(org_sell_t, 2) if org_sell_t else []
+    net_buy = parse_rank_rows(net_buy_t, ni, "净买入额") if net_buy_t else []
+    net_sell = parse_rank_rows(net_sell_t, si, "净卖出额") if net_sell_t else []
+    org_buy = parse_rank_rows(org_buy_t, ob, "机构净额") if org_buy_t else []
+    org_sell = parse_rank_rows(org_sell_t, osi, "机构净卖出额") if org_sell_t else []
     trend = parse_trend(trend_t) if trend_t else []
 
     # 龙头/出逃兜底：源文未显式给出时，取净买入/净卖出前三名
