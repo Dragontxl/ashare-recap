@@ -336,10 +336,15 @@ def process_module(module: str, date: str, *, voice: str, speed: float, pitch: f
 
     # 回写模块 manifest（供模块自身复用）
     if manifest:
+        manifest["date"] = date
+        manifest["fps"] = FPS
         manifest["voice"] = voice
         manifest["speed"] = speed
         manifest["pitch"] = pitch
+        manifest["voiceover_sec"] = round(sum(s.get("duration_sec", 0) for s in out), 3)
         for i, seg in enumerate(out):
+            if i >= len(manifest["segments"]):
+                break
             manifest["segments"][i].update({
                 "narration": seg["narration"], "text_hash": seg["text_hash"],
                 "cfg_key": seg["cfg_key"], "engine": seg["engine"],
