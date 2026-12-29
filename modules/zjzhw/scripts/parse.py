@@ -202,7 +202,12 @@ def parse_docx_outlook(text: str, date: str = "") -> dict:
                     if nm and len(nm) <= 8 and re.fullmatch(r"[\u4e00-\u9fa5A-Za-z0-9*]+", nm) and nm not in stocks:
                         stocks.append(nm)
             text = sanitize_outlook_text(body)
-            out.append({"label": lab, "text": text, "stocks": stocks[:6]})
+            # 截断到句末标点（上限 80 字），避免把「可能」等词拦腰切断（note 供画面展示）
+            note_text = text
+            if len(note_text) > 80:
+                cut = max(note_text.rfind(c, 0, 80) for c in "。！？；，")
+                note_text = note_text[: cut + 1] if cut >= 40 else note_text[:80]
+            out.append({"label": lab, "text": text, "stocks": stocks[:6], "note": note_text})
         return out[:4]
 
     short_items = items_from(short, "短线")
@@ -221,7 +226,7 @@ def parse_docx_outlook(text: str, date: str = "") -> dict:
         directions.append({
             "name": sanitize_outlook_text(it["label"]),
             "stocks": it["stocks"],
-            "note": sanitize_outlook_text(it["text"])[:80],
+            "note": it.get("note") or sanitize_outlook_text(it["text"])[:80],
         })
 
     strategies = []
@@ -414,16 +419,19 @@ def main() -> int:
         "outlook": outlook,
     }
 
-    # 硬约束：去建议化检查（含 outlook 全部文本 + 结构 + 策略）
-    all_text = "".join(x["note"] for x in outlook["directions"]) + "".join(x["desc"] for x in outlook["risks"])
-    all_text += outlook["structure"] + sentiment["summary"]
+    # 硬约束：去建议化检查（逐字段检查，避免跨字段截断/拼接产生的伪命中，
+    # 如 note[:80] 截断把「可能」切成「可」+ 下一字段以「关注」开头 → 拼接出伪「可关注」）
+    text_fields = [x["note"] for x in outlook["directions"]] + \
+                  [x["desc"] for x in outlook["risks"]] + \
+                  [outlook["structure"], sentiment["summary"]]
     for st in outlook.get("strategies", []):
-        all_text += st.get("tagline", "") + st.get("risk", "")
-        for it in st.get("items", []):
-            all_text += it.get("text", "")
+        text_fields.append(st.get("tagline", ""))
+        text_fields.append(st.get("risk", ""))
+        text_fields.extend(it.get("text", "") for it in st.get("items", []))
     for w in FORBIDDEN:
-        if w in all_text:
-            raise SystemExit(f"[parse] 命中禁用词「{w}」，请调整「后市操作建议」处理")
+        for f in text_fields:
+            if w in f:
+                raise SystemExit(f"[parse] 命中禁用词「{w}」，请调整「后市操作建议」处理")
 
     write_json(d / "views.json", views)
     print(f"[parse] {date_text} | 情绪指标 {len(sentiment['metrics'])} 项 | "
