@@ -27,7 +27,7 @@ jobs:
         working-directory: web
         run: |
           echo "${{ secrets.PLATFORM_TOKEN }}" | npx wrangler secret put PLATFORM_TOKEN --name ashare-recap-admin
-          echo "${{ secrets.GITHUB_PAT }}" | npx wrangler secret put GITHUB_PAT --name ashare-recap-admin
+          echo "${{ secrets.REPO_PAT }}" | npx wrangler secret put GITHUB_PAT --name ashare-recap-admin
 
       - name: Deploy
         working-directory: web

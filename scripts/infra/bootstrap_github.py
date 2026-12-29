@@ -199,8 +199,8 @@ def collect_secrets() -> dict:
               "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME", "R2_PUBLIC_URL"):
         if env.get(k):
             secrets[k] = env[k]
-    # 凭证
-    secrets["GITHUB_PAT"] = github_pat()
+    # 凭证（GITHUB_PAT 以 GITHUB_ 开头被 GitHub 保留，存为 REPO_PAT）
+    secrets["REPO_PAT"] = github_pat()
     cf = cf_token()
     secrets["CLOUDFLARE_API_TOKEN"] = cf
     # CF 账号（wrangler deploy 需要 CLOUDFLARE_ACCOUNT_ID；R2_ACCOUNT_ID 即 CF 账号 ID）
