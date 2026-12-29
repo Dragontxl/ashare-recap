@@ -102,11 +102,19 @@ def build_sections(views: dict) -> dict:
     # 段7 异动原因统计
     if reasons:
         top3 = reasons[:3]
-        s7 = (
-            f"异动原因统计方面，当日上榜个股中{top3[0]['name']}出现{top3[0]['count']}次，"
-            f"{top3[1]['name']}出现{top3[1]['count']}次，"
-            f"{top3[2]['name']}出现{top3[2]['count']}次，波动与分歧显著。"
-        )
+        if "%" in str(top3[0].get("name", "")):
+            # 百分比格式（20261229 起）：count 为占比整数
+            s7 = (
+                f"异动原因统计方面，上榜个股以{top3[0]['name']}占比{top3[0]['count']}%居首，"
+                f"{top3[1]['name']}占{top3[1]['count']}%、{top3[2]['name']}占{top3[2]['count']}%，"
+                f"市场分歧与波动显著。"
+            )
+        else:
+            s7 = (
+                f"异动原因统计方面，当日上榜个股中{top3[0]['name']}出现{top3[0]['count']}次，"
+                f"{top3[1]['name']}出现{top3[1]['count']}次，"
+                f"{top3[2]['name']}出现{top3[2]['count']}次，波动与分歧显著。"
+            )
     else:
         s7 = "异动原因统计方面，暂无数据。"
 

@@ -291,9 +291,16 @@ def parse_reasons(text: str) -> list[dict]:
         end = len(text)
     block = text[start:end]
     reasons: list[dict] = []
+    # 百分比格式（20261229 起）：- **原因名（28%）：** 说明 → count 存百分比整数
+    pct_re = re.compile(r"^[-*]\s*\*\*(.+?)\s*（(\d+(?:\.\d+)?)%）\s*[：:]\s*(.+)$")
     for line in block.splitlines():
         line = line.strip()
         if not line:
+            continue
+        mp = pct_re.match(line)
+        if mp:
+            note = mp.group(3).strip().lstrip("*").strip()
+            reasons.append({"name": mp.group(1).strip(), "count": int(float(mp.group(2))), "note": note})
             continue
         m = re.match(r"^\d+[.、]\s*(.+?)[：:]\s*(.+)$", line)
         if m:
