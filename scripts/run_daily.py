@@ -50,7 +50,7 @@ PY = sys.executable
 SCRIPTS = Path(__file__).resolve().parent
 
 ALL_STAGES = [
-    "gate", "fetch", "facts", "views", "scripts", "links", "rewrite", "bridges",
+    "gate", "fetch", "views", "facts", "scripts", "links", "rewrite", "bridges",
     "validate", "article", "article_check", "audio", "timeline", "render", "verify", "publish",
 ]
 
@@ -279,7 +279,7 @@ def main() -> int:
             raise SystemExit(f"未知阶段: {bad}")
     else:
         stages = [
-            "gate", "fetch", "facts", "views", "scripts", "links", "rewrite", "bridges",
+            "gate", "fetch", "views", "facts", "scripts", "links", "rewrite", "bridges",
             "validate", "article", "article_check", "audio", "timeline",
         ]
         if args.render:
