@@ -1,0 +1,670 @@
+/* ============================================================
+   盯盘时间轴（StockMonitorTab.vue）scoped 样式
+   转换为 .monitor-view 作用域的等价选择器。
+   ============================================================ */
+
+.monitor-view {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: white;
+  border-radius: 8px;
+  overflow: hidden;
+  position: relative;
+  font-family: "Microsoft YaHei", Arial, sans-serif;
+  color: #333;
+  box-sizing: border-box;
+}
+
+.monitor-view *,
+.monitor-view *::before,
+.monitor-view *::after {
+  box-sizing: border-box;
+}
+
+.monitor-view .title-inline {
+  margin-left: 20px;
+  font-size: 16px;
+  font-weight: bold;
+  color: #e20a0a;
+  display: flex;
+  align-items: center;
+}
+
+.monitor-view .control-panel {
+  padding: 10px;
+  background: #fafafa;
+  border-bottom: 1px solid #ddd;
+  flex-shrink: 0;
+}
+
+.monitor-view .controls-container {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  flex-wrap: wrap;
+}
+
+.monitor-view .button-group {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.monitor-view .event-button {
+  padding: 6px 12px;
+  border: 1px solid #ddd;
+  background: white;
+  cursor: pointer;
+  border-radius: 4px;
+  font-size: 13px;
+  transition: all 0.2s;
+  color: #333;
+  font-family: inherit;
+  line-height: normal;
+}
+
+.monitor-view .event-button:hover {
+  background: #f0f0f0;
+}
+
+.monitor-view .event-button.active {
+  background: #409eff;
+  color: white;
+  border-color: #409eff;
+}
+
+.monitor-view .date-selector {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 15px;
+}
+
+.monitor-view .date-nav-btn {
+  padding: 4px 8px;
+  border: 1px solid #ddd;
+  background: white;
+  cursor: pointer;
+  border-radius: 4px;
+  font-size: 12px;
+  transition: all 0.2s;
+  color: #333;
+  font-family: inherit;
+  line-height: normal;
+}
+
+.monitor-view .date-nav-btn:hover:not(:disabled) {
+  background: #f0f0f0;
+}
+
+.monitor-view .date-nav-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.monitor-view .date-mode-tag {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  background: #e6e6e6;
+  color: #666;
+}
+
+.monitor-view .date-mode-tag.live {
+  background: #e6f7ff;
+  color: #1890ff;
+}
+
+.monitor-view .filter-checkbox {
+  display: inline-block;
+  margin-left: 15px;
+}
+
+.monitor-view .filter-checkbox label {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-size: 13px;
+  color: #333;
+  user-select: none;
+}
+
+.monitor-view .filter-checkbox input[type="checkbox"] {
+  margin-right: 5px;
+  cursor: pointer;
+  width: 14px;
+  height: 14px;
+}
+
+.monitor-view .dropdown {
+  position: relative;
+  display: inline-block;
+}
+
+.monitor-view .dropdown-button {
+  padding: 6px 12px;
+  border: 1px solid #ddd;
+  background: white;
+  cursor: pointer;
+  border-radius: 4px;
+  font-size: 13px;
+  transition: all 0.2s;
+  color: #333;
+  font-family: inherit;
+  line-height: normal;
+}
+
+.monitor-view .dropdown-button:hover {
+  background: #f0f0f0;
+}
+
+.monitor-view .dropdown-content {
+  display: none;
+  position: absolute;
+  background-color: white;
+  min-width: 200px;
+  box-shadow: 0px 8px 16px 0px rgba(0, 0, 0, 0.2);
+  z-index: 1000;
+  max-height: 300px;
+  overflow-y: auto;
+  border-radius: 4px;
+}
+
+.monitor-view .dropdown:hover .dropdown-content {
+  display: block;
+}
+
+.monitor-view .dropdown-item {
+  padding: 8px 16px;
+  cursor: pointer;
+  border-bottom: 1px solid #eee;
+  font-size: 13px;
+}
+
+.monitor-view .dropdown-item:hover {
+  background-color: #f1f1f1;
+}
+
+.monitor-view .dropdown-item:last-child {
+  border-bottom: none;
+}
+
+.monitor-view .update-info {
+  font-size: 13px;
+  color: #666;
+  margin-left: auto;
+}
+
+.monitor-view .main-container {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.monitor-view .chart-section {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  min-width: 0;
+  min-height: 400px;
+}
+
+.monitor-view .chart-container {
+  flex: 1;
+  background: white;
+  border-radius: 8px;
+  padding: 10px;
+  position: relative;
+  min-height: 300px;
+  border: 1px solid #e0e0e0;
+}
+
+.monitor-view canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.monitor-view .chart-toolbar {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  max-width: calc(100% - 20px);
+  z-index: 60;
+}
+
+.monitor-view .zoom-info {
+  font-size: 12px;
+  color: #999;
+  background: rgba(255, 255, 255, 0.9);
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+
+.monitor-view .replay-toggle {
+  background-color: #28a745 !important;
+  color: #fff;
+  border-color: #28a745;
+}
+
+.monitor-view .replay-toggle.active {
+  background-color: #e63946 !important;
+  color: #fff;
+}
+
+.monitor-view .replay-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #e0e0e0;
+  border-radius: 6px;
+  padding: 4px 8px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+.monitor-view .replay-btn {
+  border: none;
+  background: #409eff;
+  color: #fff;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.monitor-view .replay-btn.replay-exit {
+  background: #909399;
+}
+
+.monitor-view .replay-range {
+  width: 180px;
+  cursor: pointer;
+}
+
+.monitor-view .replay-clock {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  color: #303133;
+  min-width: 64px;
+  text-align: center;
+}
+
+.monitor-view .replay-speed {
+  font-size: 12px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  padding: 2px 4px;
+  background: #fff;
+}
+
+.monitor-view .replay-note .value {
+  color: #e63946;
+}
+
+.monitor-view .replay-disclaimer {
+  font-size: 12px;
+  color: #909399;
+  margin-left: auto;
+  align-self: center;
+}
+
+.monitor-view .error-overlay,
+.monitor-view .loading-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.95);
+  z-index: 200;
+}
+
+.monitor-view .loading-overlay {
+  z-index: 1000;
+  background: rgba(255, 255, 255, 0.8);
+  flex-direction: column;
+}
+
+.monitor-view .error-box,
+.monitor-view .loading-box {
+  text-align: center;
+  padding: 30px;
+}
+
+.monitor-view .error-text,
+.monitor-view .loading-text {
+  font-size: 16px;
+  color: #666;
+}
+
+.monitor-view .loading-spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid #f3f3f3;
+  border-top: 4px solid #3498db;
+  border-radius: 50%;
+  animation: monitor-spin 1s linear infinite;
+  margin: 0 auto 15px;
+}
+
+@keyframes monitor-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.monitor-view .annotation-container {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: calc(100% - 20px);
+  height: calc(100% - 20px);
+  pointer-events: none;
+  z-index: 10;
+  overflow: hidden;
+}
+
+.monitor-view .hover-info {
+  position: absolute;
+  background: rgba(0, 0, 0, 0.8);
+  color: white;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 100;
+  max-width: 250px;
+  line-height: 1.5;
+}
+
+.monitor-view .annotation-box {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.monitor-view .range-slider {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 40px;
+  background-color: rgba(0, 0, 0, 0.1);
+  z-index: 50;
+}
+
+.monitor-view .range-slider-inner {
+  position: absolute;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.3);
+  cursor: move;
+}
+
+.monitor-view .range-slider-handle {
+  position: absolute;
+  top: 0;
+  width: 20px;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.5);
+  cursor: ew-resize;
+}
+
+.monitor-view .range-slider-handle.left {
+  left: 0;
+}
+
+.monitor-view .range-slider-handle.right {
+  right: 0;
+}
+
+.monitor-view .indicators-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 15px;
+  padding: 8px 12px;
+  background: #f8f9fa;
+  border-radius: 4px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.monitor-view .indicator-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.monitor-view .indicator-item .value {
+  font-weight: 600;
+}
+
+.monitor-view .indicator-item .value.rise {
+  color: #f56c6c;
+}
+
+.monitor-view .indicator-item .value.fall {
+  color: #67c23a;
+}
+
+.monitor-view .indicator-item .value.broken {
+  color: #e6a23c;
+}
+
+.monitor-view .legend-section {
+  width: 200px;
+  padding: 10px;
+  border-left: 1px solid #ddd;
+  background: #fafafa;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.monitor-view .legend-container {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.monitor-view .legend-title {
+  font-weight: bold;
+  margin-bottom: 10px;
+  font-size: 14px;
+  color: #333;
+}
+
+.monitor-view .legend-search-container {
+  margin-bottom: 10px;
+}
+
+.monitor-view .legend-search {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 12px;
+  font-family: inherit;
+}
+
+.monitor-view .legend-items-container {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.monitor-view .legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.monitor-view .legend-item:hover {
+  background: #e6f0ff;
+}
+
+.monitor-view .legend-item.hidden {
+  opacity: 0.5;
+}
+
+.monitor-view .legend-item.hidden .legend-color {
+  opacity: 0.3;
+}
+
+.monitor-view .legend-item .focus-star {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  color: #bbb;
+  opacity: 0;
+  transition: opacity 0.15s, color 0.15s;
+}
+
+.monitor-view .legend-item:hover .focus-star {
+  opacity: 1;
+}
+
+.monitor-view .legend-item .focus-star.on {
+  opacity: 1;
+  color: #f0a500;
+}
+
+.monitor-view .focus-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  flex-wrap: wrap;
+}
+
+.monitor-view .focus-btn {
+  padding: 4px 10px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background: #fff;
+  color: #333;
+  font-size: 12px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.monitor-view .focus-btn.active {
+  background: #fff4d6;
+  border-color: #f0a500;
+  color: #b47c00;
+}
+
+.monitor-view .focus-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  background: #fff4d6;
+  border: 1px solid #f0a500;
+  border-radius: 10px;
+  font-size: 12px;
+  color: #8a6100;
+  white-space: nowrap;
+}
+
+.monitor-view .focus-chip em {
+  font-style: normal;
+  cursor: pointer;
+  color: #b47c00;
+  font-weight: bold;
+  padding: 0 2px;
+}
+
+.monitor-view .focus-clear {
+  border: none;
+  background: transparent;
+  color: #e63946;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.monitor-view .legend-color {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.monitor-view .legend-name {
+  flex: 1;
+  font-size: 11px;
+  color: #333;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.monitor-view .legend-code {
+  font-size: 11px;
+  color: #999;
+}
+
+.monitor-view .no-data {
+  text-align: center;
+  padding: 20px;
+  color: #999;
+  font-size: 13px;
+}
+
+.monitor-view .date-picker-box {
+  display: inline-flex;
+  align-items: center;
+}
+
+.monitor-view .rv-date-display {
+  width: 117px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #fff;
+  font-size: 13px;
+  color: #606266;
+  text-align: center;
+  user-select: none;
+}
+
+.monitor-view ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.monitor-view ::-webkit-scrollbar-track {
+  background: #f1f1f1;
+}
+
+.monitor-view ::-webkit-scrollbar-thumb {
+  background: #c1c1c1;
+  border-radius: 3px;
+}
+
+.monitor-view ::-webkit-scrollbar-thumb:hover {
+  background: #a8a8a8;
+}

@@ -1,0 +1,282 @@
+/* ============================================================
+   涨停晋级（JinjiTab.vue）scoped 样式
+   转换为 .jinji-view 作用域的等价选择器。
+   ============================================================ */
+
+.jinji-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: white;
+  border-radius: 8px;
+  overflow: hidden;
+  font-family: "Microsoft YaHei", Arial, sans-serif;
+  color: #333;
+  box-sizing: border-box;
+}
+
+.jinji-view *,
+.jinji-view *::before,
+.jinji-view *::after {
+  box-sizing: border-box;
+}
+
+.jinji-view .header {
+  padding: 10px 16px;
+  background: #fafafa;
+  border-bottom: 1px solid #ddd;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.jinji-view .header-left {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.jinji-view .header-left h2 {
+  font-size: 15px;
+  font-weight: 600;
+  color: #333;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.jinji-view .date-badge {
+  background: #fff;
+  border: 1px solid #ddd;
+  color: #606266;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 4px 12px;
+  border-radius: 4px;
+}
+
+.jinji-view .controls {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  flex-wrap: wrap;
+}
+
+.jinji-view .date-selector {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.jinji-view .rv-date-display {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #fff;
+  font-size: 13px;
+  color: #606266;
+  text-align: center;
+  user-select: none;
+}
+
+.jinji-view .date-nav-btn {
+  background: #fff;
+  border: 1px solid #ddd;
+  color: #333;
+  padding: 4px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.2s;
+  font-family: inherit;
+}
+
+.jinji-view .date-nav-btn:hover:not(:disabled) {
+  background: #f0f0f0;
+}
+
+.jinji-view .date-nav-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.jinji-view .update-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #606266;
+  font-size: 13px;
+  background: #fff;
+  padding: 4px 12px;
+  border-radius: 4px;
+  border: 1px solid #ddd;
+}
+
+.jinji-view .refresh-indicator {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  background: #fa8c16;
+  opacity: 0;
+}
+
+.jinji-view .refresh-indicator.active {
+  opacity: 1;
+}
+
+.jinji-view .export-btn {
+  background: #ea580c;
+  color: #fff;
+  border: 1px solid #ea580c;
+  padding: 5px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.2s;
+  font-family: inherit;
+}
+
+.jinji-view .export-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.jinji-view .table-container {
+  flex: 1;
+  overflow: auto;
+  padding: 10px;
+}
+
+.jinji-view .main-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.jinji-view .main-table thead th {
+  padding: 12px 8px;
+  text-align: left;
+  font-weight: 600;
+  color: #4a5568;
+  background: white;
+  border-bottom: 2px solid #e2e8f0;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.jinji-view .main-table tbody tr {
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.jinji-view .main-table tbody tr:hover {
+  background: #f8fafd;
+}
+
+.jinji-view .main-table tbody td {
+  padding: 8px 8px;
+  color: #2d3748;
+  vertical-align: middle;
+}
+
+.jinji-view .stage-name {
+  display: inline-block;
+  padding: 2px 8px;
+  background: #ecf5ff;
+  color: #409eff;
+  border-radius: 16px;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.jinji-view .rate-value {
+  display: inline-block;
+  padding: 2px 8px;
+  background: #f7fafc;
+  border-radius: 16px;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.jinji-view .rate-success {
+  background: linear-gradient(135deg, #84fab0 0%, #8fd3f4 100%);
+  color: #1e4620;
+}
+
+.jinji-view .stock-pool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+}
+
+.jinji-view .stock-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.jinji-view .stock-code {
+  font-size: 11px;
+  color: #666;
+  cursor: pointer;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-weight: 500;
+}
+
+.jinji-view .stock-code.status-success { color: #ff4d4f; }
+.jinji-view .stock-code.status-zha { color: #fa8c16; }
+.jinji-view .stock-code.status-fail { color: #64748b; }
+
+.jinji-view .stock-name {
+  font-weight: 500;
+}
+
+.jinji-view .stock-name.status-success { color: #ff4d4f; }
+.jinji-view .stock-name.status-zha { color: #fa8c16; }
+.jinji-view .stock-name.status-fail { color: #64748b; }
+
+.jinji-view .stock-change {
+  font-weight: 500;
+  font-size: 11px;
+}
+
+.jinji-view .stock-change.change-red { color: #ff4d4f; }
+.jinji-view .stock-change.change-green { color: #52c41a; }
+
+.jinji-view .loading,
+.jinji-view .error {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  height: 200px;
+  color: #999;
+}
+
+.jinji-view ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.jinji-view ::-webkit-scrollbar-track {
+  background: #f1f1f1;
+}
+
+.jinji-view ::-webkit-scrollbar-thumb {
+  background: #c1c1c1;
+  border-radius: 4px;
+}

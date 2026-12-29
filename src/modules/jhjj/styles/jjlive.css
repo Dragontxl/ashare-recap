@@ -1,0 +1,993 @@
+/* ============================================================
+   竞价封单（JjliveTabContent.vue + JjliveAuctionLivePanel.vue）
+   scoped 样式 → 以 .jjlive-view 作用域的等价选择器。
+   ============================================================ */
+
+.jjlive-view {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  font-family: "Microsoft YaHei", Arial, sans-serif;
+  background-color: #f5f5f5;
+  color: #333;
+}
+
+.jjlive-view .export-btn-jjlive {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 200;
+  background: #ea580c;
+  color: #fff;
+  border: 1px solid #ea580c;
+  padding: 6px 14px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.35);
+  transition: all 0.2s;
+  font-family: inherit;
+  line-height: normal;
+}
+
+.jjlive-view .export-btn-jjlive:hover {
+  background: #f97316;
+  border-color: #f97316;
+}
+
+.jjlive-view .two-days-container {
+  display: flex;
+  flex: 1;
+  padding: 10px;
+  gap: 10px;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.jjlive-view .day-container {
+  flex: 1;
+  background-color: white;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #e0e0e0;
+  min-width: 0;
+}
+
+.jjlive-view #day1 {
+  flex: 1.72;
+  min-width: 0;
+}
+
+.jjlive-view #day2 {
+  flex: 0.72;
+  min-width: 0;
+}
+
+.jjlive-view #daban {
+  flex: 0.9;
+  min-width: 0;
+}
+
+.jjlive-view #day2 .stock-header {
+  padding: 5px 19px 5px 11px;
+}
+
+.jjlive-view #day2 .day-info {
+  padding: 5px 8px;
+}
+
+.jjlive-view #day2 .day-info .info-row {
+  margin: 0;
+  font-size: 11px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.jjlive-view #day2 .day-info .info-label {
+  min-width: auto;
+  margin-right: 3px;
+  white-space: nowrap;
+}
+
+.jjlive-view #day2 .day-info .info-value {
+  flex: none;
+  white-space: nowrap;
+}
+
+.jjlive-view #day2 .day-info .info-separator {
+  margin: 0 4px;
+}
+
+.jjlive-view #day2 .stock-header .header-cell {
+  padding: 2px 1px;
+  font-size: 9px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.jjlive-view #day2 .stock-list {
+  scrollbar-gutter: stable;
+}
+
+.jjlive-view #day2 .stock-number,
+.jjlive-view #day2 .number-header {
+  flex: 0 0 22px;
+  min-width: 22px;
+  max-width: 22px;
+}
+
+.jjlive-view #day2 .stock-code,
+.jjlive-view #day2 .code-header {
+  flex: 0 0 44px;
+  min-width: 44px;
+  max-width: 44px;
+  padding: 0 2px;
+  font-size: 10px;
+}
+
+.jjlive-view #day2 .stock-name,
+.jjlive-view #day2 .name-header {
+  flex: 0 0 50px;
+  min-width: 50px;
+  max-width: 50px;
+  padding: 0 2px;
+  font-size: 10px;
+}
+
+.jjlive-view #day2 .stock-lianban,
+.jjlive-view #day2 .lianban-header {
+  flex: 0 0 30px;
+  min-width: 30px;
+  max-width: 30px;
+  padding: 0 1px;
+  font-size: 9px;
+}
+
+.jjlive-view #day2 .stock-seal-funds,
+.jjlive-view #day2 .seal-funds-header {
+  flex: 0 0 50px;
+  min-width: 50px;
+  max-width: 50px;
+  padding: 0 1px;
+  font-size: 10px;
+}
+
+.jjlive-view #day2 .stock-reason,
+.jjlive-view #day2 .reason-header {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 3px;
+  font-size: 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jjlive-view .analyz-section {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid #e0e0e0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.jjlive-view #daban {
+  overflow-y: auto;
+}
+
+.jjlive-view #daban .daban-stats {
+  flex: none;
+}
+
+.jjlive-view #daban .daban-stats {
+  overflow-x: hidden;
+  padding: 4px 6px;
+}
+
+.jjlive-view #daban .daban-stats .stats-td {
+  padding: 3px 3px;
+  white-space: nowrap;
+  word-break: normal;
+  line-height: 1.6;
+  font-size: 10px;
+}
+
+.jjlive-view #daban .daban-stats .stats-label {
+  width: 94px;
+  margin-right: 3px;
+}
+
+.jjlive-view #daban .daban-stats .stats-value,
+.jjlive-view #daban .daban-stats .stats-diff {
+  white-space: nowrap;
+}
+
+.jjlive-view #daban .daban-stats .stats-td-full {
+  width: 100%;
+}
+
+.jjlive-view #daban .analyz-section {
+  flex: none;
+  overflow: visible;
+}
+
+.jjlive-view #daban .analyz-section .stock-list {
+  flex: none;
+  overflow: visible;
+}
+
+.jjlive-view .daban-stats {
+  background-color: #f8f9fa;
+  border-bottom: 1px solid #e0e0e0;
+  padding: 4px 8px;
+  font-size: 10px;
+  overflow-x: auto;
+}
+
+.jjlive-view .daban-stats .stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.jjlive-view .daban-stats .stats-td {
+  padding: 4px 10px;
+  vertical-align: baseline;
+  white-space: nowrap;
+  line-height: 1.8;
+  border: none;
+}
+
+.jjlive-view .daban-stats .stats-td:last-child {
+  border: none;
+}
+
+.jjlive-view .daban-stats .stats-td-left {
+  width: 50%;
+}
+
+.jjlive-view .daban-stats .stats-td-right {
+  width: 50%;
+  text-align: left;
+}
+
+.jjlive-view .daban-stats .stats-label {
+  color: #333;
+  font-weight: bold;
+  margin-right: 4px;
+  display: inline-block;
+  width: 120px;
+  text-align: left;
+  flex-shrink: 0;
+}
+
+.jjlive-view .daban-stats .stats-value {
+  font-weight: bold;
+  color: #000;
+}
+
+.jjlive-view .daban-stats .stats-diff {
+  font-weight: bold;
+  margin-left: 2px;
+}
+
+.jjlive-view .daban-stats .stats-diff.pos {
+  color: #dc3545;
+}
+
+.jjlive-view .daban-stats .stats-diff.neg {
+  color: #28a745;
+}
+
+.jjlive-view .daban-stats .stats-empty {
+  color: #aaa;
+  font-size: 11px;
+}
+
+.jjlive-view .analyz-section:last-child {
+  border-bottom: none;
+}
+
+.jjlive-view .analyz-subtitle {
+  background-color: #fff0f0;
+  color: #dc3545;
+  font-weight: bold;
+  font-size: 12px;
+  padding: 4px 12px;
+  border-bottom: 1px solid #ffd0d0;
+}
+
+.jjlive-view .day-header {
+  background-color: #f8f9fa;
+  border-bottom: 2px solid #667eea;
+  padding: 10px 15px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.jjlive-view .day-header h2 {
+  font-size: 16px;
+  font-weight: bold;
+  color: #333;
+  text-align: center;
+  margin: 0;
+}
+
+.jjlive-view .date-selector {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.jjlive-view .date-selector .el-date-editor {
+  width: 140px;
+}
+
+.jjlive-view .date-selector .el-button-group {
+  display: flex;
+}
+
+.jjlive-view .day-info {
+  padding: 8px 15px;
+  background-color: #fafafa;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.jjlive-view .info-row {
+  display: flex;
+  align-items: center;
+  margin: 3px 0;
+  font-size: 12px;
+}
+
+.jjlive-view .info-label {
+  font-weight: bold;
+  color: #666;
+  margin-right: 5px;
+  min-width: 80px;
+}
+
+.jjlive-view .info-value {
+  color: #333;
+  flex: 1;
+}
+
+.jjlive-view .info-value.red-number {
+  color: #dc3545;
+  font-weight: bold;
+}
+
+.jjlive-view .info-separator {
+  margin: 0 10px;
+  color: #999;
+}
+
+.jjlive-view .stock-header {
+  display: flex;
+  background-color: #f0f0f0;
+  border-bottom: 1px solid #d0d0d0;
+  padding: 5px 0;
+  cursor: pointer;
+}
+
+.jjlive-view .sort-icon {
+  font-size: 8px;
+  margin-left: 2px;
+  color: #666;
+}
+
+.jjlive-view .header-cell {
+  flex: 0.8;
+  text-align: center;
+  font-weight: bold;
+  font-size: 10px;
+  color: #333;
+  padding: 2px 5px;
+  border-right: 1px solid #e0e0e0;
+}
+
+.jjlive-view .header-cell:last-child {
+  border-right: none;
+}
+
+.jjlive-view .number-header {
+  min-width: 25px;
+  max-width: 30px;
+  flex: 0 0 30px;
+}
+
+.jjlive-view .name-header {
+  min-width: 64px;
+  flex: 0 0 64px;
+}
+
+.jjlive-view .properties-header {
+  flex: 2.25;
+}
+
+.jjlive-view .concept-header {
+  flex: 1.5;
+}
+
+.jjlive-view .attribute-header {
+  flex: 0.5;
+  text-align: center;
+}
+
+.jjlive-view .code-header {
+  flex: 0 0 64px;
+}
+
+.jjlive-view .lianban-header {
+  flex: 0 0 44px;
+  text-align: center;
+}
+
+.jjlive-view .seal-funds-header {
+  flex: 0 0 62px;
+  text-align: center;
+}
+
+.jjlive-view .reason-header {
+  flex: 2;
+}
+
+.jjlive-view .attr-header {
+  flex: 0 0 52px;
+  text-align: center;
+}
+
+.jjlive-view .stock-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 5px;
+  min-height: 0;
+}
+
+.jjlive-view .stock-item {
+  display: flex;
+  align-items: center;
+  margin-bottom: 5px;
+  padding: 8px 5px;
+  background-color: white;
+  border-radius: 4px;
+  border: 1px solid #e8e8e8;
+}
+
+.jjlive-view .stock-item:hover {
+  background-color: #f8f9fa;
+  border-color: #667eea;
+}
+
+.jjlive-view .stock-number {
+  min-width: 25px;
+  max-width: 30px;
+  flex: 0 0 30px;
+  text-align: center;
+  font-weight: bold;
+  color: #333;
+  font-size: 10px;
+}
+
+.jjlive-view .stock-name {
+  min-width: 64px;
+  flex: 0 0 64px;
+  font-weight: bold;
+  color: #333;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jjlive-view .stock-name:hover {
+  color: inherit;
+}
+
+.jjlive-view .stock-properties {
+  flex: 2.25;
+  color: #666;
+  font-size: 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 5px;
+}
+
+.jjlive-view .stock-code {
+  flex: 0 0 64px;
+  font-size: 10px;
+  color: #333;
+  padding: 0 5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.jjlive-view .stock-code:hover {
+  color: #007bff;
+  text-decoration: underline;
+}
+
+.jjlive-view .stock-lianban {
+  flex: 0 0 44px;
+  text-align: center;
+  font-size: 10px;
+  color: #333;
+  padding: 0 2px;
+}
+
+.jjlive-view .stock-seal-funds {
+  flex: 0 0 62px;
+  text-align: center;
+  font-size: 10px;
+  color: #dc3545;
+  font-weight: bold;
+  padding: 0 2px;
+  white-space: nowrap;
+}
+
+.jjlive-view .stock-reason {
+  flex: 2;
+  font-size: 9px;
+  color: #666;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 5px;
+}
+
+.jjlive-view .stock-attribute {
+  flex: 0 0 52px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: bold;
+  color: #e8820e;
+  padding: 0 2px;
+  white-space: nowrap;
+}
+
+.jjlive-view .stock-attribute.is-empty {
+  color: #ccc;
+  font-weight: normal;
+}
+
+.jjlive-view .stock-time {
+  flex: 0.8;
+  text-align: center;
+  font-size: 10px;
+  color: #333;
+  padding: 0 5px;
+  border-right: 1px solid #e8e8e8;
+}
+
+.jjlive-view .stock-time.red-number {
+  color: #dc3545;
+  font-weight: bold;
+}
+
+.jjlive-view .stock-time:last-child {
+  border-right: none;
+}
+
+.jjlive-view .daban-header .header-cell {
+  font-size: 9px;
+}
+
+.jjlive-view .daban-header {
+  display: flex;
+  flex-direction: column;
+  background-color: #f0f0f0;
+  border-bottom: 1px solid #d0d0d0;
+  padding: 5px 0;
+}
+
+.jjlive-view .daban-header-row {
+  display: flex;
+  width: 100%;
+}
+
+.jjlive-view .daban-header-cell {
+  flex: 1;
+  text-align: center;
+  font-size: 9px;
+  padding: 2px 5px;
+  border-right: 1px solid #e0e0e0;
+}
+
+.jjlive-view .daban-header-cell:last-child {
+  border-right: none;
+}
+
+.jjlive-view .daban-header-cell.number-header {
+  min-width: 25px;
+  max-width: 30px;
+  flex: 0 0 30px;
+}
+
+.jjlive-view .daban-header-value {
+  color: #dc3545;
+  font-weight: bold;
+  font-size: 9px;
+}
+
+.jjlive-view .daban-item .stock-name {
+  min-width: 64px;
+  flex: 0 0 64px;
+  font-size: 11px;
+}
+
+.jjlive-view .daban-item .stock-time {
+  font-size: 10px;
+  flex: 0.8;
+}
+
+.jjlive-view .stock-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.jjlive-view .stock-list::-webkit-scrollbar-track {
+  background: #f1f1f1;
+  border-radius: 4px;
+}
+
+.jjlive-view .stock-list::-webkit-scrollbar-thumb {
+  background: #888;
+  border-radius: 4px;
+}
+
+.jjlive-view .stock-list::-webkit-scrollbar-thumb:hover {
+  background: #555;
+}
+
+.jjlive-view .loading {
+  text-align: center;
+  padding: 20px;
+  color: #666;
+  font-size: 14px;
+}
+
+.jjlive-view .error {
+  text-align: center;
+  padding: 20px;
+  color: #dc3545;
+  font-size: 14px;
+}
+
+.jjlive-view .empty {
+  text-align: center;
+  padding: 20px;
+  color: #999;
+  font-size: 14px;
+  font-style: italic;
+}
+
+/* ---- JjliveAuctionLivePanel.vue（第一列）---- */
+.jjlive-view .auction-panel {
+  min-width: 0;
+}
+
+.jjlive-view .auction-header-bar {
+  flex-direction: row;
+  align-items: center;
+  gap: 0;
+  padding: 7px 10px;
+}
+
+.jjlive-view .auction-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+
+.jjlive-view .auction-title {
+  flex: 0 0 auto;
+  margin: 0;
+  font-size: 15px;
+  font-weight: bold;
+  color: #333;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.jjlive-view .auction-header-bar .date-selector {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.jjlive-view .auction-header-bar .date-selector .el-date-editor {
+  width: 118px;
+}
+
+.jjlive-view .auction-header-bar .date-selector .el-button {
+  padding: 5px 6px;
+}
+
+.jjlive-view .phase-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: normal;
+  color: #fff;
+  background-color: #6c757d;
+  vertical-align: middle;
+}
+
+.jjlive-view .phase-badge.phase-auction {
+  background-color: #dc3545;
+}
+
+.jjlive-view .phase-badge.phase-final {
+  background-color: #fd7e14;
+}
+
+.jjlive-view .phase-badge.phase-pre {
+  background-color: #0d6efd;
+}
+
+.jjlive-view .phase-badge.phase-closed {
+  background-color: #6c757d;
+}
+
+.jjlive-view .auction-sort {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.jjlive-view .st-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: #555;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  padding: 0 2px;
+}
+
+.jjlive-view .st-toggle:hover {
+  color: #333;
+}
+
+.jjlive-view .st-toggle input {
+  margin: 0;
+  cursor: pointer;
+}
+
+.jjlive-view .sort-btn {
+  padding: 2px 6px;
+  border: 1px solid #667eea;
+  border-radius: 4px;
+  background-color: #fff;
+  color: #667eea;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+  font-family: inherit;
+  line-height: normal;
+}
+
+.jjlive-view .sort-btn:hover {
+  background-color: #eef1ff;
+}
+
+.jjlive-view .sort-btn.active {
+  background-color: #667eea;
+  color: #fff;
+}
+
+.jjlive-view .auction-info {
+  padding: 5px 10px;
+}
+
+.jjlive-view .auction-info .info-row {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  font-size: 11px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.jjlive-view .auction-info .info-label {
+  min-width: auto;
+  margin-right: 3px;
+  white-space: nowrap;
+}
+
+.jjlive-view .auction-info .info-value {
+  flex: none;
+  margin-right: 4px;
+  white-space: nowrap;
+}
+
+.jjlive-view .auction-info .info-separator {
+  margin: 0 5px;
+}
+
+.jjlive-view .auction-info .auction-note {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-right: 0;
+  color: #666;
+}
+
+.jjlive-view #day1 .auction-header,
+.jjlive-view #day1 .auction-item {
+  display: grid;
+  align-items: center;
+  grid-template-columns:
+    26px 46px 54px minmax(100px, 1.5fr) 32px
+    minmax(0, 0.9fr) minmax(0, 1.35fr) minmax(0, 0.9fr)
+    minmax(0, 0.9fr) minmax(0, 0.85fr)
+    minmax(40px, 0.8fr) minmax(40px, 0.8fr) minmax(40px, 0.8fr);
+}
+
+.jjlive-view #day1 .auction-header {
+  padding: 5px 19px 5px 11px;
+  cursor: default;
+}
+
+.jjlive-view #day1 .auction-item {
+  margin-bottom: 5px;
+  padding: 8px 5px;
+}
+
+.jjlive-view #day1 .auction-header .header-cell {
+  font-size: 9px;
+  padding: 2px 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-right: 1px solid #e0e0e0;
+}
+
+.jjlive-view #day1 .auction-header .header-cell:last-child {
+  border-right: none;
+}
+
+.jjlive-view #day1 .auction-header .header-cell.sort-highlight {
+  background-color: #eef1ff;
+  color: #4c5bd4;
+  font-weight: bold;
+  box-shadow: inset 0 0 0 1px #b9c2f5;
+  border-radius: 3px;
+}
+
+.jjlive-view #day1 .auction-header .header-cell.slot-live,
+.jjlive-view #day1 .auction-item .slot-cell.slot-live {
+  background-color: #fff4e5;
+  color: #b45309;
+  font-weight: bold;
+  box-shadow: inset 0 0 0 1px #ffd08a;
+  border-radius: 3px;
+}
+
+.jjlive-view #day1 .auction-stock-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 5px;
+  scrollbar-gutter: stable;
+  min-height: 0;
+}
+
+.jjlive-view #day1 .auction-item .stock-number {
+  text-align: center;
+  font-weight: bold;
+  color: #333;
+  font-size: 10px;
+  min-width: 0;
+}
+
+.jjlive-view #day1 .auction-item .stock-code {
+  min-width: 0;
+  text-align: center;
+  color: #555;
+  font-size: 10px;
+  font-family: Consolas, Menlo, Monaco, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 2px;
+  border-right: 1px solid #e8e8e8;
+  cursor: pointer;
+}
+
+.jjlive-view #day1 .auction-item .stock-code:hover {
+  color: #007bff;
+  text-decoration: underline;
+}
+
+.jjlive-view #day1 .auction-item .stock-name {
+  min-width: 0;
+  font-weight: bold;
+  color: #333;
+  font-size: 11px;
+  padding: 0 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.jjlive-view #day1 .auction-item .stock-name:hover {
+  color: #007bff;
+  text-decoration: underline;
+}
+
+.jjlive-view #day1 .auction-item .stock-concept {
+  min-width: 0;
+  text-align: left;
+  color: #5a5a5a;
+  font-size: 10px;
+  padding: 0 3px;
+  border-right: 1px solid #e8e8e8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jjlive-view #day1 .auction-item .stock-time {
+  min-width: 0;
+  text-align: center;
+  font-size: 10px;
+  color: #333;
+  padding: 0 2px;
+  border-right: 1px solid #e8e8e8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jjlive-view #day1 .auction-item .lianban-cell.red-number,
+.jjlive-view #day1 .auction-item .stock-time.red-number {
+  color: #dc3545;
+  font-weight: bold;
+}
+
+.jjlive-view #day1 .auction-item .slot-cell {
+  min-width: 0;
+}
+
+.jjlive-view #day1 .auction-item .stock-time:last-child {
+  border-right: none;
+}
+
+/* ---- 解说段落高亮：与文档视图同款柔和高亮（底色 + 3px 左条）---- */
+.jjlive-view .stock-item,
+.jjlive-view .daban-stats {
+  transition: background 0.4s ease, box-shadow 0.4s ease;
+}
+
+.jjlive-view .rv-highlight {
+  background: rgba(249, 115, 22, 0.1);
+  box-shadow: inset 3px 0 0 0 rgba(234, 88, 12, 0.3);
+}
+
+.jjlive-view .stats-td.rv-highlight {
+  background: rgba(249, 115, 22, 0.1);
+  border-radius: 4px;
+}

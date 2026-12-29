@@ -1,0 +1,19 @@
+name = "ashare-recap-admin"
+main = "src/worker.ts"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+# 自定义域名（bootstrap_cloudflare.py 亦会校验/绑定）
+routes = [
+  { pattern = "ashare-recap.ldragon.xyz", custom_domain = true }
+]
+
+# R2 桶（沿用 ashare 桶，combine/ 前缀）
+[[r2_buckets]]
+binding = "ASHARE"
+bucket_name = "ashare"
+
+[vars]
+PLATFORM_USER = "admin"
+GITHUB_OWNER = "Dragontxl"
+GITHUB_REPO = "ashare-recap"

@@ -1,0 +1,22 @@
+{
+  "name": "pqjy-panqian-recap",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A股盘前纪要复盘视频（Remotion）：1:1 软件界面 + 文档锚点滚动 + LLM 选段解说 + TTS 时间轴",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts RecapVideo",
+    "still": "remotion still src/index.ts RecapVideo",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.551",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.551"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.2",
+    "typescript": "5.9.3"
+  }
+}

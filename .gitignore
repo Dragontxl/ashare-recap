@@ -1,0 +1,23 @@
+# 秘密与本地产物
+.env
+.env.local
+*.env
+
+# Node
+node_modules/
+
+# Python
+__pycache__/
+*.pyc
+
+# 数据与产物
+data/
+public/data/
+out/
+modules/*/data/
+modules/*/public/
+modules/*/out/
+
+# 系统
+.DS_Store
+Thumbs.db

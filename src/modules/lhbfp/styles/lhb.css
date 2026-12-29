@@ -1,0 +1,678 @@
+/* ============================================================
+   龙虎榜复盘视频 — 五个视图（总览/净买卖排行/机构动向/游资席位/三日趋势）
+   风格与 pmfp/jhjj/pqjy 一致：暖色 Element-Plus 外壳 + 橙色高亮 + 白底卡片。
+   视图根 .lhb-view 占满 el-tab-pane（height 100%）。
+   ============================================================ */
+
+/* ---- 视图根 ---- */
+.lhb-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: #fbf7f2;
+  border-radius: 8px;
+  overflow: hidden;
+  font-family: "Microsoft YaHei", Arial, sans-serif;
+  color: #333;
+  box-sizing: border-box;
+}
+
+.lhb-view *,
+.lhb-view *::before,
+.lhb-view *::after {
+  box-sizing: border-box;
+}
+
+/* ---- 顶栏（标题 + 日期 + 右侧工具/切换）---- */
+.lhb-header {
+  padding: 10px 18px;
+  background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%);
+  border-bottom: 1px solid #fed7aa;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.lhb-header-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.lhb-header-left h2 {
+  font-size: 20px;
+  color: #b45309;
+  font-weight: 800;
+  margin: 0;
+}
+
+.lhb-date-badge {
+  font-size: 13px;
+  color: #a16207;
+  background: #fff;
+  border: 1px solid #fed7aa;
+  border-radius: 4px;
+  padding: 3px 10px;
+  font-weight: 600;
+}
+
+.lhb-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.update-time {
+  font-size: 13px;
+  color: #92400e;
+  font-weight: 600;
+}
+
+.refresh-indicator {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  display: inline-block;
+}
+
+.refresh-indicator.active {
+  background: #22c55e;
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.6);
+  animation: lhb-pulse 1.2s infinite;
+}
+
+@keyframes lhb-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+/* ---- 净买入/卖出、席位/协同、趋势/原因 切换 ---- */
+.lhb-toggle {
+  display: flex;
+  gap: 6px;
+  background: #fff;
+  border: 1px solid #fed7aa;
+  border-radius: 6px;
+  padding: 3px;
+}
+
+.lhb-toggle-btn {
+  padding: 5px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #b45309;
+  border-radius: 4px;
+  transition: all 0.2s;
+}
+
+.lhb-toggle-btn.active {
+  background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(234, 88, 12, 0.35);
+}
+
+/* ---- 内容区 ---- */
+.lhb-body {
+  flex: 1;
+  overflow: hidden;
+  padding: 14px 18px 16px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ============================================================
+   总览 overview
+   ============================================================ */
+
+.lhb-cards {
+  display: flex;
+  gap: 14px;
+  padding: 14px 18px 6px;
+  flex-shrink: 0;
+}
+
+.lhb-card {
+  flex: 1;
+  background: #fff;
+  border: 1px solid #f1e2d0;
+  border-left: 4px solid;
+  border-radius: 8px;
+  padding: 12px 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+  min-height: 128px;
+  transition: transform 0.3s, opacity 0.3s;
+}
+
+.lhb-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lhb-card-icon {
+  font-size: 18px;
+}
+
+.lhb-card-label {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.lhb-card-text {
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: #57534e;
+}
+
+.lhb-chip-row {
+  display: flex;
+  gap: 14px;
+  padding: 8px 18px 16px;
+  flex: 1;
+  min-height: 0;
+}
+
+.lhb-chip-panel {
+  flex: 1;
+  background: #fff;
+  border: 1px solid #f1e2d0;
+  border-radius: 8px;
+  padding: 12px 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+  overflow: hidden;
+  transition: transform 0.3s, opacity 0.3s;
+}
+
+.lhb-chip-title {
+  font-size: 13px;
+  font-weight: 800;
+  margin-bottom: 10px;
+}
+
+.lhb-chip-title.up {
+  color: #dc2626;
+}
+
+.lhb-chip-title.down {
+  color: #16a34a;
+}
+
+.lhb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lhb-chip {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 999px;
+  transition: transform 0.3s, opacity 0.3s;
+}
+
+.lhb-chip.up {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.lhb-chip.down {
+  background: #f0fdf4;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
+}
+
+/* 常驻 AI 免责声明（总览/收尾，不口播） */
+.lhb-disclaimer {
+  flex-shrink: 0;
+  padding: 6px 18px 8px;
+  font-size: 11.5px;
+  color: #a8a29e;
+  text-align: center;
+  border-top: 1px dashed #f1e2d0;
+  letter-spacing: 0.2px;
+}
+
+/* ============================================================
+   净买卖排行 rank / 机构动向 org（通用榜单表）
+   ============================================================ */
+
+.lhb-rank {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.lhb-rank-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 8px;
+  flex-shrink: 0;
+}
+
+.lhb-rank-head h3 {
+  font-size: 16px;
+  font-weight: 800;
+  margin: 0;
+}
+
+.lhb-rank-head h3.buy {
+  color: #ea580c;
+}
+
+.lhb-rank-head h3.sell {
+  color: #e11d48;
+}
+
+.lhb-rank-note {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.lhb-rank-list {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lhb-rank-cols {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: #94a3b8;
+  font-weight: 600;
+  padding: 0 12px 4px;
+  flex-shrink: 0;
+}
+
+.lhb-rank-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #fff;
+  border: 1px solid #f1e2d0;
+  border-radius: 6px;
+  padding: 7px 12px;
+  transition: transform 0.3s, opacity 0.3s;
+}
+
+.lhb-rank-idx {
+  width: 40px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 800;
+  color: #f59e0b;
+}
+
+.lhb-rank-name {
+  width: 120px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #1e293b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lhb-rank-bar-cell {
+  flex: 1;
+  position: relative;
+  height: 22px;
+  background: #f8fafc;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.lhb-rank-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.4s;
+}
+
+.lhb-rank-net {
+  width: 110px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.lhb-rank-change {
+  width: 80px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.lhb-rank-reason {
+  width: 220px;
+  text-align: right;
+  font-size: 12px;
+  color: #78716c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ============================================================
+   游资席位 seat（席位卡片 / 协同作战卡片）
+   ============================================================ */
+
+.lhb-seat-body {
+  gap: 10px;
+  overflow: hidden;
+}
+
+.lhb-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.lhb-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #b45309;
+  flex-shrink: 0;
+}
+
+.lhb-section-title.active {
+  color: #ea580c;
+}
+
+.lhb-section-bar {
+  width: 4px;
+  height: 14px;
+  background: #f97316;
+  border-radius: 2px;
+}
+
+.lhb-section-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.lhb-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 8px;
+  overflow: hidden;
+}
+
+.lhb-seat-card,
+.lhb-coop-card {
+  background: #fff;
+  border: 1px solid #f1e2d0;
+  border-radius: 6px;
+  padding: 8px 10px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  overflow: hidden;
+  transition: transform 0.3s, opacity 0.3s;
+}
+
+.lhb-seat-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid #f5ece0;
+  padding-bottom: 5px;
+}
+
+.lhb-seat-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  padding: 2px 7px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.lhb-seat-name {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #1e293b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lhb-seat-buys {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lhb-seat-buy {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  background: #fdf8f2;
+  border-radius: 4px;
+}
+
+.lhb-seat-stock {
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.lhb-seat-net {
+  font-size: 12px;
+  font-weight: 800;
+  color: #ea580c;
+}
+
+.lhb-coop-target {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #b45309;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.lhb-coop-flag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: #dc2626;
+  padding: 2px 7px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.lhb-coop-flag.res {
+  background: #16a34a;
+}
+
+.lhb-coop-seats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 5px;
+}
+
+.lhb-coop-chip {
+  font-size: 11px;
+  font-weight: 600;
+  color: #92400e;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.lhb-coop-chip.res {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #15803d;
+}
+
+.lhb-coop-note {
+  font-size: 11.5px;
+  color: #78716c;
+  line-height: 1.5;
+}
+
+.lhb-resonance-card {
+  border-left: 4px solid #16a34a;
+}
+
+/* ============================================================
+   三日趋势 trend（三日对比 / 异动原因统计）
+   ============================================================ */
+
+.lhb-trend-body {
+  gap: 0;
+  padding: 10px 18px 16px;
+}
+
+.lhb-trend-cols,
+.lhb-trend-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+}
+
+.lhb-trend-cols {
+  font-size: 12.5px;
+  color: #94a3b8;
+  font-weight: 700;
+  background: #fff;
+  border: 1px solid #f1e2d0;
+  border-radius: 6px 6px 0 0;
+  border-bottom: 2px solid #f59e0b;
+}
+
+.lhb-trend-row {
+  background: #fff;
+  border: 1px solid #f1e2d0;
+  border-top: none;
+  font-size: 13px;
+  color: #334155;
+  transition: transform 0.3s, opacity 0.3s;
+}
+
+.lhb-trend-row:last-child {
+  border-radius: 0 0 6px 6px;
+}
+
+.lhb-trend-dim {
+  font-weight: 800;
+  color: #1e293b;
+}
+
+.lhb-trend-body .today {
+  color: #ea580c;
+  font-weight: 800;
+  background: linear-gradient(90deg, rgba(249, 115, 22, 0.08), rgba(249, 115, 22, 0.03));
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+/* 异动原因统计 */
+.lhb-reason-body {
+  gap: 6px;
+}
+
+.lhb-reason-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 4px;
+  font-size: 15px;
+  font-weight: 800;
+  color: #b45309;
+  flex-shrink: 0;
+}
+
+.lhb-reason-note {
+  font-size: 12px;
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.lhb-reason-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #fff;
+  border: 1px solid #f1e2d0;
+  border-radius: 6px;
+  padding: 7px 14px;
+  transition: transform 0.3s, opacity 0.3s;
+}
+
+.lhb-reason-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1e293b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lhb-reason-bar-cell {
+  flex: 1;
+  position: relative;
+  height: 22px;
+  background: #f8fafc;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.lhb-reason-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #fdba74 0%, #ea580c 100%);
+  box-shadow: 0 0 8px rgba(234, 88, 12, 0.3);
+  transition: width 0.4s;
+}
+
+.lhb-reason-count {
+  position: relative;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #c2410c;
+  padding-left: 8px;
+}
+
+.lhb-reason-note-text {
+  width: 260px;
+  font-size: 12px;
+  color: #78716c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}

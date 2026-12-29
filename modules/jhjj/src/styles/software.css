@@ -1,0 +1,456 @@
+/* ============================================================
+   A股集合竞价复盘视频 — 软件界面 1:1 复刻样式
+   来源：目标 frontend（App.vue / DocViewerTab.vue / AiAssistantFloat.vue
+   scoped 样式，转换为带 data-v-* 属性的等价选择器）。
+   加载顺序在 element-plus.css 之后，与真实 Vue 构建一致。
+   ============================================================ */
+
+/* ---- 全局 reset（等价于目标 JjliveTabContent.vue 的非 scoped `*`）---- */
+:where(.jhjj-software),
+:where(.jhjj-software) * {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+/* ---- App 根（等价 #app + .app-container）---- */
+.jhjj-software {
+  position: relative;
+  width: 1600px;
+  height: 700px;
+  overflow: hidden;
+  font-family: "Microsoft YaHei", Arial, sans-serif;
+  background-color: #f5f5f5;
+  color: #333;
+  font-size: 16px;
+  line-height: normal;
+}
+
+.app-container[data-v-app] {
+  height: 700px;
+  width: 1600px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #f97316 0%, #ea580c 50%, #dc2626 100%);
+  position: relative;
+}
+
+.layout[data-v-app] {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.main-content[data-v-app] {
+  padding: 10px;
+  overflow: hidden;
+  background: transparent;
+}
+
+.main-tabs[data-v-app] {
+  height: 100%;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(10px);
+  border-radius: 8px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+}
+
+.tab-label[data-v-app] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+[data-v-app] .el-tabs__content {
+  height: calc(100% - 55px);
+  overflow: hidden;
+  padding: 10px;
+}
+
+[data-v-app] .el-tab-pane {
+  height: 100%;
+  overflow: hidden;
+}
+
+[data-v-app] .el-tabs__item {
+  color: #d97706;
+  background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%);
+  border-radius: 4px 4px 0 0;
+  margin-right: 2px;
+}
+
+[data-v-app] .el-tabs__item:hover {
+  color: #f59e0b;
+  background: linear-gradient(135deg, #ffedd5 0%, #fed7aa 100%);
+}
+
+[data-v-app] .el-tabs__item.is-active {
+  color: #fff !important;
+  background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+}
+
+[data-v-app] .el-tabs__item.is-active .el-icon {
+  color: #fff !important;
+}
+
+[data-v-app] .el-tabs__active-bar {
+  background-color: #f97316;
+}
+
+/* ============================================================
+   DocViewerTab.vue（scoped）
+   ============================================================ */
+
+.doc-viewer-container[data-v-doc] {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #fef3c7;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.doc-viewer-header[data-v-doc] {
+  background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+  color: white;
+  padding: 12px 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.header-right[data-v-doc] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sub-tabs[data-v-doc] {
+  display: flex;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  padding: 3px;
+  border-radius: 6px;
+}
+
+.sub-tab-btn[data-v-doc] {
+  padding: 6px 14px;
+  border: none;
+  border-radius: 4px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+  font-weight: 500;
+  font-family: inherit;
+  line-height: normal;
+  white-space: nowrap;
+}
+
+.sub-tab-btn[data-v-doc]:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+}
+
+.sub-tab-btn[data-v-doc].active {
+  background: white;
+  color: #ea580c;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.search-box[data-v-doc] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search-input-header[data-v-doc] {
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: white;
+  font-size: 13px;
+  width: 200px;
+  outline: none;
+  transition: all 0.2s;
+  font-family: inherit;
+}
+
+.search-input-header[data-v-doc]::placeholder {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.date-picker-box[data-v-doc] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.date-input[data-v-doc] {
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: white;
+  font-size: 13px;
+  cursor: pointer;
+  outline: none;
+  transition: all 0.2s;
+  font-family: inherit;
+}
+
+/* 自定义日期字段（复刻原生 date input 在 zh-CN 下的显示） */
+.date-input[data-v-doc].rv-date-custom {
+  width: 117px;
+  height: 31px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+}
+
+.rv-date-cal {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  margin-left: 4px;
+  opacity: 0.95;
+}
+
+.date-nav-btn[data-v-doc] {
+  padding: 4px 8px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px;
+  color: rgba(255, 255, 255, 0.9);
+  cursor: pointer;
+  font-size: 10px;
+  transition: all 0.2s;
+  font-family: inherit;
+  line-height: normal;
+  height: 21px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.download-btn[data-v-doc],
+.save-btn[data-v-doc] {
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-family: inherit;
+  line-height: normal;
+}
+
+.download-btn[data-v-doc] {
+  background: rgba(255, 255, 255, 0.85);
+  color: #ea580c;
+  font-weight: 500;
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.save-btn[data-v-doc] {
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+  font-weight: 500;
+  margin-left: 8px;
+}
+
+.doc-viewer-main[data-v-doc] {
+  flex: 1;
+  padding: 16px;
+  overflow: auto;
+  background: white;
+}
+
+.jingjia-main[data-v-doc] {
+  background: #fef9f3;
+  /* 隐藏原生滚动条：真实界面无可见常驻滚动条，转场时另绘缩略条 */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.jingjia-main[data-v-doc]::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+.doc-container[data-v-doc] {
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  padding: 20px;
+  max-width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.doc-content[data-v-doc] {
+  font-size: 14px;
+  line-height: 1.8;
+  color: #333;
+}
+
+.doc-content[data-v-doc] p {
+  margin: 0.8em 0;
+}
+
+/* 解说高亮：底色与左条的过渡挂在所有行元素上，去类时才能淡出 */
+.doc-content[data-v-doc] [data-line] {
+  transition: background 0.4s ease, box-shadow 0.4s ease;
+}
+
+/* 柔和高亮：低饱和暖色底 + 3px 左侧细条，随解说段落淡入淡出 */
+.doc-content[data-v-doc] .rv-highlight {
+  background: rgba(249, 115, 22, 0.1);
+  box-shadow: inset 3px 0 0 0 rgba(234, 88, 12, 0.3);
+  border-radius: 4px;
+}
+
+.doc-content[data-v-doc] .stock-link {
+  color: #ea580c;
+  cursor: pointer;
+  font-weight: 500;
+  text-decoration: none;
+  border-bottom: 1px dashed #f97316;
+  transition: all 0.2s;
+}
+
+.doc-content[data-v-doc] .stock-link-wrapper {
+  position: relative;
+  display: inline;
+}
+
+.doc-content[data-v-doc] .stock-csv-triangle {
+  font-size: 10px;
+  color: #999;
+  cursor: pointer;
+  margin-left: 1px;
+  user-select: none;
+  opacity: 0.6;
+  transition: opacity 0.2s, color 0.2s;
+}
+
+.doc-viewer-footer[data-v-doc] {
+  background: white;
+  border-top: 1px solid #fed7aa;
+  padding: 8px 16px;
+}
+
+.tips[data-v-doc] {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.tip[data-v-doc] {
+  font-size: 12px;
+  color: #a16207;
+}
+
+/* ============================================================
+   AiAssistantFloat.vue（scoped）— 主长条
+   ============================================================ */
+
+.ds-float[data-v-ai] {
+  position: fixed;
+  left: 50%;
+  top: 20px;
+  width: 420px;
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px;
+  background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+  border: 1px solid #ea580c;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  z-index: 1000;
+  cursor: move;
+  user-select: none;
+}
+
+.ds-float[data-v-ai] textarea {
+  flex: 1;
+  padding: 7px 10px;
+  border: 1px solid #ffedd5;
+  border-radius: 4px;
+  font-size: 13px;
+  font-family: inherit;
+  background: #fff7ed;
+  color: #303133;
+  transition: border-color 0.3s;
+  cursor: text;
+  user-select: text;
+  resize: none;
+  overflow-y: auto;
+  max-height: 120px;
+  line-height: 1.5;
+  height: 35.5px;
+}
+
+.ds-float[data-v-ai] textarea:focus {
+  outline: none;
+  border-color: #f97316;
+}
+
+.ds-btn-wrap[data-v-ai] {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.ds-gear-wrap[data-v-ai] {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.ds-gear-btn[data-v-ai] {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.2s, border-color 0.2s;
+  font-family: inherit;
+}
+
+.ds-login-btn[data-v-ai] {
+  padding: 7px 14px;
+  border: none;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  background: #ffffff;
+  color: #ea580c;
+  white-space: nowrap;
+  transition: background 0.3s;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  font-family: inherit;
+}
+
+.ds-arrow[data-v-ai] {
+  font-size: 8px;
+  transition: transform 0.2s;
+  line-height: 1;
+}

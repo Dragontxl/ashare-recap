@@ -1,0 +1,169 @@
+# -*- coding: utf-8 -*-
+"""生成「总结与展望」复盘解说词 script.json（4 节 + 收尾，确定性模板，无 LLM）。
+
+4 节 = 市场情绪 + 上证分时 + 上证日K + 后市结构方向；收尾 = 风险提示与总结。
+所有数字取自 views.json（shpan/docx/新浪行情，可溯源）；不含投资建议/预测词。
+
+用法: python scripts/build_script.py --date 20261225
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+
+from common import data_dir, normalize_date, read_json, setup_stdio, write_json
+
+# 预测/建议词黑名单（硬约束）：命中即抛错。
+# 裸「买入/卖出/打板/接力」为客观市场术语（机构净买入/净卖出等），不属对观众建议，不禁。
+FORBIDDEN = (
+    "明日", "有望", "或将", "建议", "可博弈", "可关注", "需回避", "可介入",
+    "逢低", "低吸", "止损", "操作建议", "策略建议", "建议买入", "建议卖出",
+    "布局", "配置", "建仓", "加仓", "减仓",
+)
+
+
+def fmt(n, nd=2):
+    if n is None:
+        return "—"
+    if isinstance(n, float):
+        return f"{n:.{nd}f}"
+    return str(n)
+
+
+def build_sections(views: dict) -> dict:
+    date = views["date"]
+    md = f"{date[4:6]}月{date[6:8]}日"
+    sen = views.get("sentiment") or {}
+    idx = views.get("index") or {}
+    out = views.get("outlook") or {}
+    metrics = sen.get("metrics") or []
+
+    def mv(label: str, key: str = "today") -> str:
+        for m in metrics:
+            if m.get("label") == label:
+                return m.get(key, "")
+        return ""
+
+    headline = sen.get("headline") or "冰点下杀、恐慌情绪放量发泄"
+    summary = sen.get("summary") or ""
+
+    # 段1 市场情绪
+    s1 = (
+        f"今日市场呈现{headline}的特征。"
+        f"上涨家数{mv('上涨家数')}家，涨跌比{mv('涨跌比')}；"
+        f"涨停家数{mv('涨停家数')}家，跌停家数{mv('跌停家数')}家，"
+        f"炸板率{mv('炸板率')}；连板家数{mv('连板家数')}家，成交额{mv('成交额')}。"
+        f"{summary}"
+    )
+
+    # 段2 上证分时（数字取自行情数据，与自绘分时图一致）
+    open_ = fmt(idx.get("open"))
+    close_ = fmt(idx.get("close"))
+    chg = idx.get("change")
+    pct = idx.get("changePct")
+    chgword = "上涨" if (chg or 0) >= 0 else "下跌"
+    amount = mv("成交额", "today") or ""
+    amount_delta = mv("成交额", "delta") or ""
+    if amount_delta.startswith("+"):
+        amt_txt = "增加" + amount_delta[1:]
+    elif amount_delta.startswith("-"):
+        amt_txt = "减少" + amount_delta[1:]
+    elif amount_delta:
+        amt_txt = "变化" + amount_delta
+    else:
+        amt_txt = ""
+    amt_clause = f"全天成交额{amount}，较上一交易日{amt_txt}。" if amt_txt else f"全天成交额{amount}。"
+    s2 = (
+        f"上证指数今日开盘{open_}点，盘中最高{fmt(idx.get('high'))}点，最低{fmt(idx.get('low'))}点，"
+        f"收于{close_}点，较上一交易日{chgword}{fmt(abs(chg))}点（{pct}%），"
+        f"{idx.get('shape') or '震荡整理、多空拉锯'}。{amt_clause}"
+    )
+
+    # 段3 上证日K（数字取自行情数据，与自绘K线图一致）
+    hi = fmt(idx.get("high"))
+    lo = fmt(idx.get("low"))
+    body = fmt(idx.get("bodyLen"))
+    upper = fmt(idx.get("upperLen"))
+    support = idx.get("support") or "3555 / 3520-3530"
+    resist = idx.get("resistance") or "3585-3600"
+    shape = idx.get("shape") or "冲高回落中阴线，反包昨日阳线"
+    s3 = (
+        f"上证指数日K线最高{hi}点，最低{lo}点，实体{body}点、上影{upper}点，"
+        f"{shape}。短期支撑位于{support.replace('/', '及')}区域，"
+        f"上方压力位于{resist}区域。"
+    )
+
+    # 段4 后市结构与方向 + 短线/中线策略（观察性，直接陈述，无「方面」措辞）
+    strategies = out.get("strategies") or []
+    strat_parts = []
+    for st in strategies:
+        items = "；".join(f"{it['label']}：{it['text']}" for it in st.get("items") or [])
+        part = f"{st['title']}：{items}"
+        if st.get("risk"):
+            part += f"；风险：{st['risk']}"
+        strat_parts.append(part)
+    strat_str = "。".join(strat_parts) or "—"
+    s4 = (
+        f"后市资金结构，{out.get('structure', '')}。{strat_str}。"
+    )
+
+    # 收尾 风险提示与总结（直接陈述，无「风险提示方面」措辞）
+    risks = out.get("risks") or []
+    risk_parts = []
+    for r in risks:
+        risk_parts.append(f"{r['title']}，{r.get('desc', '')}")
+    risk_str = "；".join(risk_parts) or "—"
+    closing = (
+        f"{risk_str}。"
+        f"综合来看，{md}市场情绪呈现{headline}特征，上证指数收于{close_}点，"
+        f"较前一交易日{chgword}{fmt(abs(chg))}点（{pct}%），"
+        f"后市结构上，{out.get('structure', '')}。"
+    )
+
+    sections = [
+        {"kind": "sentiment", "title": "市场情绪判断", "narration": s1,
+         "view": "sentiment", "focus": {"mode": "intro"}},
+        {"kind": "intraday", "title": "上证指数分时", "narration": s2,
+         "view": "intraday", "focus": {"mode": "full"}},
+        {"kind": "kline", "title": "上证指数日K", "narration": s3,
+         "view": "kline", "focus": {"mode": "full"}},
+        {"kind": "outlook", "title": "后市结构与方向", "narration": s4,
+         "view": "outlook", "focus": {"mode": "structure"}},
+    ]
+
+    all_text = "".join(s["narration"] for s in sections) + closing
+    for w in FORBIDDEN:
+        if w in all_text:
+            raise SystemExit(f"[build-script] 命中禁用词「{w}」，请调整模板")
+
+    script = {
+        "date": date,
+        "title": f"{md}日 A股复盘总结与展望",
+        "sections": sections,
+        "closing": closing,
+        "closingView": "outlook",
+        "closingFocus": {"mode": "risks"},
+    }
+    return script
+
+
+def main() -> int:
+    setup_stdio()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--date", required=True)
+    args = ap.parse_args()
+    date = normalize_date(args.date)
+    d = data_dir(date)
+    views = read_json(d / "views.json")
+    script = build_sections(views)
+    write_json(d / "script.json", script)
+    total = sum(len(s["narration"]) for s in script["sections"]) + len(script["closing"])
+    print(f"[build-script] 共 {len(script['sections']) + 1} 段，解说词 {total} 字")
+    for i, s in enumerate(script["sections"], start=1):
+        print(f"  段{i} [{s['title']}] view={s['view']} focus={s['focus']} {len(s['narration'])}字")
+    print(f"  段{len(script['sections']) + 1} closing {len(script['closing'])}字（风险提示+总结，无免责声明）")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
