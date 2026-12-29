@@ -124,7 +124,18 @@ def check_percent(text: str) -> list[str]:
 
 
 def check_index_points(text: str) -> list[str]:
-    return [ix for ix in FORBIDDEN_INDEX if ix in text]
+    """检测「违规报点位」：仅当禁用指数名旁出现绝对点位值（报/收报/收于/现报/收在/报收/涨至/跌至 + 数字，
+    或 数字+点）。方向词/涨跌幅百分比不算点位（百分比由 max_pct 单独约束）。
+    例：'科创50大涨超2%' 合法；'科创50报1080.23点' / '科创50收于1080' 违规。"""
+    out: list[str] = []
+    for ix in FORBIDDEN_INDEX:
+        for m in re.finditer(re.escape(ix), text):
+            tail = text[m.end(): m.end() + 40]
+            if re.search(r"(?:报|收报|收于|现报|收在|报收|涨至|跌至)\s*\d[\d.,]*", tail) \
+               or re.search(r"\d[\d.,]*\s*点", tail):
+                out.append(ix)
+                break
+    return out
 
 
 def check_advice(text: str) -> list[str]:
