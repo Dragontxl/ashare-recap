@@ -138,7 +138,7 @@ def build_sections(views: dict) -> dict:
 
     script = {
         "date": date,
-        "title": f"{md}日 A股复盘总结与展望",
+        "title": f"{md} A股复盘总结与展望",
         "sections": sections,
         "closing": closing,
         "closingView": "outlook",
