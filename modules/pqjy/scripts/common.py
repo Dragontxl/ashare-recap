@@ -154,8 +154,14 @@ def agnes_chat(
     """Call Agnes chat completions with 429 backoff. Returns (content, usage)."""
     base = cfg("AGNES_BASE_URL", "https://api.agnes-ai.cn/v1").rstrip("/")
     url = base + "/chat/completions"
-    key = cfg("AGNES_API_KEY")
-    if not key:
+    keys = []
+    _primary = cfg("AGNES_API_KEY")
+    if _primary:
+        keys.append(_primary)
+    _backup = cfg("AGNES_BACKUP_API_KEY")
+    if _backup and _backup not in keys:
+        keys.append(_backup)
+    if not keys:
         raise RuntimeError("AGNES_API_KEY 未配置，请在项目根目录 .env 中设置")
     model = model or cfg("AGNES_MODEL", "agnes-3.0-flash")
     wait = float(cfg("AGNES_RETRY_WAIT", "20"))
@@ -172,6 +178,13 @@ def agnes_chat(
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     last = ""
     for attempt in range(1, attempts + 1):
+        # 多 key 时按尝试轮换，规避单 key 低 RPM（429）/认证失败
+        key = keys[(attempt - 1) % len(keys)]
+        if len(keys) > 1:
+            ki = keys.index(key)
+            tag = "主key" if ki == 0 else f"备key{ki}"
+        else:
+            tag = "主key"
         t0 = time.time()
         try:
             _, body, _ = http_request(
@@ -201,7 +214,7 @@ def agnes_chat(
             last = msg
             is_429 = "HTTP 429" in msg
             if verbose:
-                print(f"  Agnes 第 {attempt}/{attempts} 次失败: {msg[:180]}", flush=True)
+                print(f"  Agnes 第 {attempt}/{attempts} 次失败（{tag}）: {msg[:180]}", flush=True)
             if attempt >= attempts:
                 break
             delay = wait if is_429 else min(wait, 6)
@@ -210,7 +223,7 @@ def agnes_chat(
             if verbose:
                 print(f"  {delay:.1f}s 后重试…", flush=True)
             time.sleep(delay)
-    raise RuntimeError(f"Agnes 调用失败（已重试 {attempts} 次）: {last[:300]}")
+    raise RuntimeError(f"Agnes 调用失败（已重试 {attempts} 次，{len(keys)} 个 key）: {last[:300]}")
 
 
 def extract_json_object(text: str) -> dict:
