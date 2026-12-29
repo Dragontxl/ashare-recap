@@ -73,8 +73,14 @@ def strip_md_bold(s: str) -> str:
 
 def analyze_panqian(text: str) -> dict:
     lines = text.replace("\r\n", "\n").split("\n")
-    h1_re = re.compile(r"^\s*##\s+(.+?)\s*$")
-    sub_re = re.compile(r"^\s*\*\*\s*(\d+)[\.、]\s*(.+?)\*\*\s*$")
+    # 兼容两种格式：
+    #   markdown: "## 四、国际市场与商品" / "**3. 美股**"
+    #   纯文本:   "四、国际市场与商品"      / "3. 美股：隔夜美股三大指数…"
+    h1_re = re.compile(r"^\s*(?:#{1,3}\s+)?([一二三四五六七八九十]+、.+?)\s*$")
+    # 小节标题：数字开头；标题到冒号/句末为止；冒号后的同行内容是正文。
+    sub_re = re.compile(
+        r"^\s*(?:\*\*)?\s*(\d+)[\.、]\s*(.+?)\s*(?:\*\*)?\s*(?:[：:]\s*(.*))?$"
+    )
 
     h1 = ""  # current ## heading without ##
     h1_line = 0
@@ -90,13 +96,17 @@ def analyze_panqian(text: str) -> dict:
             continue
         m2 = sub_re.match(raw)
         if m2:
+            heading = m2.group(2).strip()
+            inline = (m2.group(3) or "").strip()
             cur_sub = {
                 "line": idx,
-                "heading": strip_md_bold(line),
+                "heading": heading,
                 "part": h1,
                 "part_line": h1_line,
                 "lines": [],
             }
+            if inline:
+                cur_sub["lines"].append((idx, inline))
             subs.append(cur_sub)
             continue
         if not line:

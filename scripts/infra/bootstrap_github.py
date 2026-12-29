@@ -193,7 +193,7 @@ def git_push(pat: str, name: str) -> None:
 def collect_secrets() -> dict:
     env = load_env(ROOT / ".env")
     secrets: dict[str, str] = {}
-    for k in ("AGNES_API_KEY", "AGNES_BASE_URL", "AGNES_MODEL", "AGNES_RETRY_WAIT", "AGNES_MAX_ATTEMPTS",
+    for k in ("AGNES_API_KEY", "AGNES_BACKUP_API_KEY", "AGNES_BASE_URL", "AGNES_MODEL", "AGNES_RETRY_WAIT", "AGNES_MAX_ATTEMPTS",
               "TTS_VOICE", "TTS_SPEED", "TTS_PITCH", "TTS_API_URL", "TTS_API_KEY",
               "DOC_BASE_URL", "STOCK_LIST_URL",
               "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME", "R2_PUBLIC_URL"):

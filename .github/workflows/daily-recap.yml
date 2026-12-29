@@ -30,6 +30,7 @@ jobs:
     env:
       PYTHONPATH: scripts
       AGNES_API_KEY: ${{ secrets.AGNES_API_KEY }}
+      AGNES_BACKUP_API_KEY: ${{ secrets.AGNES_BACKUP_API_KEY }}
       AGNES_BASE_URL: ${{ secrets.AGNES_BASE_URL }}
       AGNES_MODEL: ${{ secrets.AGNES_MODEL }}
       TTS_VOICE: ${{ secrets.TTS_VOICE }}
@@ -75,6 +76,7 @@ jobs:
         run: |
           cat > .env <<'EOF'
           AGNES_API_KEY=$AGNES_API_KEY
+          AGNES_BACKUP_API_KEY=$AGNES_BACKUP_API_KEY
           AGNES_BASE_URL=${AGNES_BASE_URL:-https://api.agnes-ai.cn/v1}
           AGNES_MODEL=${AGNES_MODEL:-agnes-3.0-flash}
           TTS_VOICE=${TTS_VOICE:-zh-CN-YunjianNeural}
