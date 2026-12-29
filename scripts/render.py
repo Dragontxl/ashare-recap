@@ -1,13 +1,23 @@
 # -*- coding: utf-8 -*-
-"""渲染合并成片：10 个渲染单元 × 4 个渲染进程并行 + 逐单元音频对齐 + concat + 校验。
+"""渲染合并成片：多单元并行渲染 + 逐段音频对齐 + concat + 校验。
 
-用法:
-    python scripts/render.py --date 20261225 [--workers 4] [--remotion-concurrency 1]
-                             [--units 0,2,5] [--report-only] [--still-only]
+三种模式:
+  1) 单元模式（默认，兼容旧流水线）:
+       python scripts/render.py --date 20261225 [--workers 4] [--remotion-concurrency 1]
+                                [--units 0,2,5] [--no-concat] [--report-only] [--still-only]
+     渲染 video_props 里的 units（默认全部），逐单元独立渲染 + 音频对齐，再 concat 成片。
 
-「四并行」= 4 个 worker 线程，各持一个 remotion 子进程（--concurrency 1），
-从 10 个单元队列按预计时长从长到短动态领取任务。每单元独立渲染 + 音频对齐
-（AAC padding 累积会漂移），再 ffmpeg concat -c copy 合并成片。
+  2) 分块模式（GitHub runner 30–60min 并行方案）:
+       # block job i（N 个并行，各独立 runner，各占 4 核）
+       python scripts/render.py --date 20261225 --block-idx i --blocks N \
+                                --workers 4 --remotion-concurrency 2
+       # 渲染第 i 块的帧区间 [start,end)，内部按 --workers 切成子段并行渲染，
+       # 再 concat（视频 copy + 音频重编码）→ out/<date>/block_<i:02d>.mp4
+       # finish job（合并 + 校验 + 抽帧 + 报告）
+       python scripts/render.py --date 20261225 --concat-blocks --blocks N
+
+「四并行」= 4 个 worker 线程，各持一个 remotion 子进程（--concurrency 1/2）。
+分块模式每块内部同样 4 并行子段，单块独占 4 核 → 约 64 帧/min。
 """
 from __future__ import annotations
 
@@ -44,24 +54,25 @@ def extract_still(frame: int, out_png: Path, video: Path) -> None:
                    capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
-def render_unit(unit: dict, props: Path, out_dir: Path, remotion_concurrency: int,
-                cmd_log: list, lock: threading.Lock, browser: str | None = None) -> dict:
-    """渲染一个单元（子进程阻塞；在线程池中运行）。"""
-    u = unit["unit"]
-    a, b = unit["frames"]
-    frames = b - a
-    raw = out_dir / f"unit_{u:02d}_raw.mp4"
-    ok = out_dir / f"unit_{u:02d}.mp4"
-    done = out_dir / f"unit_{u:02d}.done"
-    start = time.time()
+def render_segment(start: int, end: int, tag: str, props: Path, out_dir: Path,
+                   remotion_concurrency: int, cmd_log: list, lock: threading.Lock,
+                   browser: str | None = None) -> dict:
+    """渲染一个帧区间 [start, end) 为独立 mp4（视频 copy + 音频 aac 重编码对齐）。
+
+    每个区间是独立 remotion 渲染（首帧为关键帧），音频以 -t dur 对齐避免 AAC padding 漂移。
+    """
+    frames = end - start
+    raw = out_dir / f"{tag}_raw.mp4"
+    ok = out_dir / f"{tag}.mp4"
+    start_t = time.time()
     cmd = ["npx", "remotion", "render", ENTRY, COMPOSITION, str(raw),
-           f"--frames={a}-{b - 1}", f"--props={props}",
+           f"--frames={start}-{end - 1}", f"--props={props}",
            "--concurrency", str(remotion_concurrency), "--codec", "h264", "--crf", "18"]
     if browser:
         cmd += ["--browser-executable", browser]
     res = subprocess.run(cmd, cwd=str(props.parent.parent.parent.parent))
     if res.returncode != 0:
-        raise RuntimeError(f"unit_{u} remotion render 失败（rc={res.returncode}）")
+        raise RuntimeError(f"{tag} remotion render 失败（rc={res.returncode}）")
     dur = frames / FPS
     res = subprocess.run(
         ["ffmpeg", "-y", "-i", str(raw), "-c:v", "copy", "-c:a", "aac",
@@ -69,30 +80,99 @@ def render_unit(unit: dict, props: Path, out_dir: Path, remotion_concurrency: in
         capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     if res.returncode != 0:
-        raise RuntimeError(f"unit_{u} 音频对齐失败: {res.stderr[:300]}")
+        raise RuntimeError(f"{tag} 音频对齐失败: {res.stderr[:300]}")
     raw.unlink(missing_ok=True)
-    done.write_text(now_iso(), encoding="utf-8")
-    dur_sec = time.time() - start
+    dur_sec = time.time() - start_t
     with lock:
-        cmd_log.append({"unit": u, "cmd": " ".join(cmd)})
-    return {"unit": u, "frames": [a, b], "durationSec": round(dur_sec, 3)}
+        cmd_log.append({"tag": tag, "cmd": " ".join(cmd)})
+    return {"tag": tag, "frames": [start, end], "durationSec": round(dur_sec, 3)}
 
 
-def concat_units(unit_count: int, out_dir: Path, video: Path) -> None:
-    parts = [out_dir / f"unit_{u:02d}.mp4" for u in range(unit_count)]
+def render_unit(unit: dict, props: Path, out_dir: Path, remotion_concurrency: int,
+                cmd_log: list, lock: threading.Lock, browser: str | None = None) -> dict:
+    """渲染一个单元（子进程阻塞；在线程池中运行）。"""
+    u = unit["unit"]
+    a, b = unit["frames"]
+    r = render_segment(a, b, f"unit_{u:02d}", props, out_dir, remotion_concurrency,
+                       cmd_log, lock, browser)
+    (out_dir / f"unit_{u:02d}.done").write_text(now_iso(), encoding="utf-8")
+    r["unit"] = u
+    return r
+
+
+def concat_segments(tags: list[str], out_dir: Path, video: Path, total_frames: int,
+                    reencode_audio: bool = True) -> None:
+    """按顺序 concat 片段 → video。视频 -c copy（各片段首帧为关键帧，无缝）。
+
+    reencode_audio=True 时音频重编码为一条连续 AAC 流（-t total_dur 精确定长），
+    规避逐段 AAC priming 造成的拼接间隙。
+    """
+    parts = [out_dir / f"{t}.mp4" for t in tags]
     missing = [p.name for p in parts if not p.exists()]
     if missing:
-        raise SystemExit(f"缺少单元，无法合并: {missing}")
+        raise SystemExit(f"缺少片段，无法合并: {missing}")
     list_file = out_dir / "concat.txt"
     list_file.write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
-    res = subprocess.run(
-        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "concat.txt",
-         "-c", "copy", str(video)],
-        cwd=out_dir, capture_output=True, text=True, encoding="utf-8", errors="replace",
-    )
+    dur = total_frames / FPS
+    cmd = ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "concat.txt",
+           "-c:v", "copy"]
+    if reencode_audio:
+        cmd += ["-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k", "-t", f"{dur:.6f}"]
+    else:
+        cmd += ["-c", "copy"]
+    cmd.append(str(video))
+    res = subprocess.run(cmd, cwd=out_dir, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode != 0:
         raise SystemExit(f"concat 合并失败: {res.stderr[:400]}")
     list_file.unlink(missing_ok=True)
+
+
+def concat_units(unit_count: int, out_dir: Path, video: Path, total_frames: int) -> None:
+    concat_segments([f"unit_{u:02d}" for u in range(unit_count)], out_dir, video, total_frames)
+
+
+def block_range(idx: int, n: int, total: int) -> tuple[int, int]:
+    """第 idx 块（共 n 块）的帧区间 [start, end)，保证无缝且总和恰为 total。"""
+    return idx * total // n, (idx + 1) * total // n
+
+
+def split_range(start: int, end: int, w: int) -> list[tuple[int, int]]:
+    """把 [start,end) 切成至多 w 个非空子区间（并行渲染用）。"""
+    n = end - start
+    subs = []
+    for k in range(w):
+        sa = start + n * k // w
+        sb = start + n * (k + 1) // w
+        if sb > sa:
+            subs.append((sa, sb))
+    return subs
+
+
+def render_block(idx: int, n: int, total: int, props: Path, out_dir: Path,
+                 workers: int, remotion_concurrency: int, browser: str | None) -> dict:
+    """渲染第 idx 块：内部按 workers 切子段并行渲染，再 concat 为 block_<idx>.mp4。"""
+    a, b = block_range(idx, n, total)
+    subs = split_range(a, b, workers)
+    lock = threading.Lock()
+    cmd_log = []
+    with ThreadPoolExecutor(max_workers=len(subs)) as pool:
+        futs = {pool.submit(render_segment, sa, sb, f"sub_{k:02d}", props, out_dir,
+                            remotion_concurrency, cmd_log, lock, browser): (sa, sb)
+                for k, (sa, sb) in enumerate(subs)}
+        for fut in as_completed(futs):
+            fut.result()  # 失败即抛出
+    tags = [f"sub_{k:02d}" for k in range(len(subs))]
+    block_video = out_dir / f"block_{idx:02d}.mp4"
+    concat_segments(tags, out_dir, block_video, b - a, reencode_audio=True)
+    for t in tags:
+        (out_dir / f"{t}.mp4").unlink(missing_ok=True)
+    print(f"[render] block_{idx:02d} 完成：帧 [{a},{b}) = {b - a} 帧 → {block_video.name}", flush=True)
+    return {"block": idx, "frames": [a, b], "durationSec": round((b - a) / FPS, 3),
+            "commands": cmd_log}
+
+
+def concat_blocks(n: int, out_dir: Path, video: Path, total: int) -> None:
+    concat_segments([f"block_{i:02d}" for i in range(n)], out_dir, video, total)
 
 
 def extract_stills(video: Path, out_dir: Path, units: list[dict]) -> list[dict]:
@@ -107,82 +187,9 @@ def extract_stills(video: Path, out_dir: Path, units: list[dict]) -> list[dict]:
     return out
 
 
-def main() -> int:
-    setup_stdio()
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--date", required=True)
-    ap.add_argument("--workers", type=int, default=4)
-    ap.add_argument("--remotion-concurrency", type=int, default=1)
-    ap.add_argument("--browser-executable", default="", help="Chrome 可执行路径（默认取 CHROME_BIN 环境变量）")
-    ap.add_argument("--units", default="", help="只渲染这些单元，如 '0,2,5'（增量）")
-    ap.add_argument("--no-concat", action="store_true")
-    ap.add_argument("--still-only", action="store_true")
-    ap.add_argument("--report-only", action="store_true")
-    args = ap.parse_args()
-    date = normalize_date(args.date)
-    props = public_dir(date) / "video_props.json"
-    if not props.exists():
-        raise SystemExit(f"缺少 {props}，请先运行 build_timeline.py")
-    out_dir = OUT_DIR / date
-    out_dir.mkdir(parents=True, exist_ok=True)
-    video = out_dir / OUT_NAME
-    video_props = read_json(props)
-    units = video_props.get("units") or []
-    if not units:
-        raise SystemExit("video_props 缺 units，请重跑 build_timeline.py")
-
-    if args.still_only:
-        if not video.exists():
-            raise SystemExit(f"缺少 {video}，--still-only 需先渲染成片")
-        extract_stills(video, out_dir, units)
-        print(f"[render] 抽帧完成：{out_dir}")
-        return 0
-
-    if not args.report_only:
-        targets = (
-            {int(x) for x in args.units.split(",") if x.strip() != ""}
-            if args.units else set(range(len(units)))
-        )
-        # 按预计时长从长到短入队（减少末尾长尾）
-        queue = sorted([u for u in units if u["unit"] in targets],
-                       key=lambda u: -(u["frames"][1] - u["frames"][0]))
-        print(f"[render] 待渲染 {len(queue)} 单元，{args.workers} 个 worker 并行，"
-              f"每进程 --concurrency {args.remotion_concurrency}")
-        lock = threading.Lock()
-        cmd_log = []
-        results = []
-        browser = args.browser_executable or os.environ.get("CHROME_BIN", "") or None
-        with ThreadPoolExecutor(max_workers=args.workers) as pool:
-            futures = {pool.submit(render_unit, u, props, out_dir,
-                                   args.remotion_concurrency, cmd_log, lock, browser): u
-                       for u in queue}
-            for fut in as_completed(futures):
-                u = futures[fut]
-                try:
-                    r = fut.result()
-                    results.append(r)
-                    print(f"[worker] unit_{u['unit']:02d} done in {r['durationSec']}s", flush=True)
-                except Exception as e:  # noqa: BLE001
-                    raise SystemExit(f"unit_{u['unit']:02d} 失败: {e}")
-        results.sort(key=lambda r: r["unit"])
-        if not args.no_concat:
-            concat_units(len(units), out_dir, video)
-            print(f"[render] 合并完成 → {video.name}")
-        else:
-            print("[render] --no-concat：跳过合并")
-        if not args.no_concat:
-            extract_stills(video, out_dir, units)
-        else:
-            print("[render] 抽帧跳过（--no-concat）")
-    else:
-        if not video.exists():
-            raise SystemExit(f"缺少 {video}，--report-only 需先渲染成片")
-        print(f"[render] --report-only：仅校验 {video}")
-
-    if not video.exists():
-        print("[render] 成片未更新（--no-concat），跳过校验")
-        return 0
-
+def verify_and_report(date: str, out_dir: Path, video: Path, video_props: dict,
+                      results: list[dict], cmd_log: list, report_only: bool) -> int:
+    """ffprobe 校验成片并写 render_report.json。返回退出码。"""
     info = ffprobe(video)
     fmt = info.get("format", {})
     streams = info.get("streams", [])
@@ -209,8 +216,8 @@ def main() -> int:
                   "pix_fmt": vs.get("pix_fmt")},
         "audio": {"codec": as_.get("codec_name"), "sample_rate": as_.get("sample_rate"),
                   "channels": as_.get("channels")},
-        "units": results if not args.report_only else [{"unit": u["unit"], "frames": u["frames"]} for u in units],
-        "commands": cmd_log if not args.report_only else [],
+        "units": results if not report_only else [{"unit": u["unit"], "frames": u["frames"]} for u in video_props.get("units", [])],
+        "commands": cmd_log if not report_only else [],
         "checks": checks,
     }
     write_json(out_dir / "render_report.json", report)
@@ -221,6 +228,111 @@ def main() -> int:
     for k, v in checks.items():
         print(f"   {'OK ' if v else 'FAIL'} {k}")
     return 0 if all(checks.values()) else 2
+
+
+def main() -> int:
+    setup_stdio()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--date", required=True)
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--remotion-concurrency", type=int, default=1)
+    ap.add_argument("--browser-executable", default="", help="Chrome 可执行路径（默认取 CHROME_BIN 环境变量）")
+    ap.add_argument("--units", default="", help="只渲染这些单元，如 '0,2,5'（增量）")
+    ap.add_argument("--no-concat", action="store_true")
+    ap.add_argument("--still-only", action="store_true")
+    ap.add_argument("--report-only", action="store_true")
+    ap.add_argument("--block-idx", type=int, default=-1, help="分块模式：渲染第 idx 块")
+    ap.add_argument("--blocks", type=int, default=1, help="分块模式：总块数")
+    ap.add_argument("--concat-blocks", action="store_true", help="分块模式：合并全部块成片并校验")
+    args = ap.parse_args()
+    date = normalize_date(args.date)
+    props = public_dir(date) / "video_props.json"
+    if not props.exists():
+        raise SystemExit(f"缺少 {props}，请先运行 build_timeline.py")
+    out_dir = OUT_DIR / date
+    out_dir.mkdir(parents=True, exist_ok=True)
+    video = out_dir / OUT_NAME
+    video_props = read_json(props)
+    units = video_props.get("units") or []
+    total = video_props["durationInFrames"]
+    if not units:
+        raise SystemExit("video_props 缺 units，请重跑 build_timeline.py")
+    browser = args.browser_executable or os.environ.get("CHROME_BIN", "") or None
+
+    # ---- 分块：单块渲染（block job）----
+    if args.block_idx >= 0:
+        if args.block_idx >= args.blocks:
+            raise SystemExit(f"--block-idx {args.block_idx} 超出 --blocks {args.blocks}")
+        r = render_block(args.block_idx, args.blocks, total, props, out_dir,
+                         max(args.workers, 1), args.remotion_concurrency, browser)
+        write_json(out_dir / f"block_{args.block_idx:02d}_report.json", {
+            "date": date, "generatedAt": now_iso(), "blocks": args.blocks, **r})
+        return 0
+
+    # ---- 分块：合并全部块 + 校验 + 抽帧（finish job）----
+    if args.concat_blocks:
+        concat_blocks(args.blocks, out_dir, video, total)
+        print(f"[render] 分块合并完成 → {video.name}")
+        extract_stills(video, out_dir, units)
+        results = []
+        for i in range(args.blocks):
+            rep = read_json(out_dir / f"block_{i:02d}_report.json") or {}
+            results.append({"block": i, "frames": rep.get("frames"), "durationSec": rep.get("durationSec")})
+        return verify_and_report(date, out_dir, video, video_props, results, [], report_only=False)
+
+    if args.still_only:
+        if not video.exists():
+            raise SystemExit(f"缺少 {video}，--still-only 需先渲染成片")
+        extract_stills(video, out_dir, units)
+        print(f"[render] 抽帧完成：{out_dir}")
+        return 0
+
+    if not args.report_only:
+        targets = (
+            {int(x) for x in args.units.split(",") if x.strip() != ""}
+            if args.units else set(range(len(units)))
+        )
+        # 按预计时长从长到短入队（减少末尾长尾）
+        queue = sorted([u for u in units if u["unit"] in targets],
+                       key=lambda u: -(u["frames"][1] - u["frames"][0]))
+        print(f"[render] 待渲染 {len(queue)} 单元，{args.workers} 个 worker 并行，"
+              f"每进程 --concurrency {args.remotion_concurrency}")
+        lock = threading.Lock()
+        cmd_log = []
+        results = []
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            futures = {pool.submit(render_unit, u, props, out_dir,
+                                   args.remotion_concurrency, cmd_log, lock, browser): u
+                       for u in queue}
+            for fut in as_completed(futures):
+                u = futures[fut]
+                try:
+                    r = fut.result()
+                    results.append(r)
+                    print(f"[worker] unit_{u['unit']:02d} done in {r['durationSec']}s", flush=True)
+                except Exception as e:  # noqa: BLE001
+                    raise SystemExit(f"unit_{u['unit']:02d} 失败: {e}")
+        results.sort(key=lambda r: r["unit"])
+        if not args.no_concat:
+            concat_units(len(units), out_dir, video, total)
+            print(f"[render] 合并完成 → {video.name}")
+        else:
+            print("[render] --no-concat：跳过合并")
+        if not args.no_concat:
+            extract_stills(video, out_dir, units)
+        else:
+            print("[render] 抽帧跳过（--no-concat）")
+    else:
+        if not video.exists():
+            raise SystemExit(f"缺少 {video}，--report-only 需先渲染成片")
+        print(f"[render] --report-only：仅校验 {video}")
+
+    if not video.exists():
+        print("[render] 成片未更新（--no-concat），跳过校验")
+        return 0
+
+    return verify_and_report(date, out_dir, video, video_props, results, cmd_log,
+                             report_only=args.report_only)
 
 
 if __name__ == "__main__":

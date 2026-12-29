@@ -2,6 +2,13 @@ name: Daily A股 Recap
 
 # 生成：仅 workflow_dispatch（GitHub 页面 / 管理页 / 第三方 cron-job 调 REST API 触发）
 # 不使用 GitHub schedule 定时。
+#
+# 渲染架构（30–60min 并行方案）：
+#   prep    ：gate→timeline（LLM/TTS 串行，~12min）→ 上传 public/data/<date> + data/<date> 资产
+#   blocks  ：20 个并行 job（各独立 runner，4 核），各渲染总帧的 1/20（~2003 帧，~31min）
+#             → 各上传 block_<i>.mp4
+#   finish  ：下载全部块 → concat（视频 copy + 音频重编码）→ 校验/抽帧 → publish R2
+#   关键路径 ≈ prep 14min + blocks 36min + finish 5min ≈ 55min（20 并发 × 4 核 ≈ 80 核等效）
 on:
   workflow_dispatch:
     inputs:
@@ -22,11 +29,15 @@ concurrency:
   group: daily-recap
   cancel-in-progress: false
 
+# 分块总数（20 块 ≈ 2003 帧/块；Free 20 并发 job 上限 → 恰好一波跑完）
+env:
+  RECAP_BLOCKS: 20
+
 jobs:
-  recap:
+  prep:
     runs-on: ubuntu-latest
-    # 渲染实测：4 核 16G 上 4 进程 × 每进程 2 帧并发，约 2-4h；历史回补/数据抓取另计
-    timeout-minutes: 480
+    # 无渲染，仅 gate→timeline（LLM/TTS 串行），预留充裕
+    timeout-minutes: 60
     env:
       PYTHONPATH: scripts
       AGNES_API_KEY: ${{ secrets.AGNES_API_KEY }}
@@ -46,6 +57,8 @@ jobs:
       R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
       R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
       CHROME_BIN: /usr/bin/google-chrome-stable
+    outputs:
+      date: ${{ steps.run.outputs.date }}
     steps:
       - uses: actions/checkout@v4
 
@@ -97,36 +110,145 @@ jobs:
           CHROME_BIN=${CHROME_BIN:-/usr/bin/google-chrome-stable}
           EOF
 
-      - name: Ensure Remotion browser
-        run: npx remotion browser ensure
-
-      - name: Run pipeline
+      - name: Run pipeline (gate→timeline)
         id: run
         shell: bash
         run: |
           DATE="${{ github.event.inputs.date }}"
           GATE="${{ github.event.inputs.gate_only }}"
-          PUB="${{ github.event.inputs.publish }}"
           ARGS=()
           if [ -n "$DATE" ]; then ARGS+=(--date "$DATE"); fi
           if [ "$GATE" = "true" ]; then ARGS+=(--gate-only); fi
-          if [ "$PUB" = "true" ]; then ARGS+=(--render --publish); fi
-          # 四路并发：4 个渲染进程并行（参照 pexel-remotion ThreadPoolExecutor(4)），
-          # 每进程内部 2 帧并发（不锁单帧；4 核 16G 上总 8 帧，靠重叠截图/编码等待提速）
-          ARGS+=(--workers 4 --remotion-concurrency 2)
           python -X utf8 scripts/run_daily.py "${ARGS[@]}"
+          # run_daily 已写 GITHUB_OUTPUT：date/trading_day/result/skip
 
-      - name: Upload artifacts
+      - name: Upload prep assets
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: recap-${GITHUB_RUN_ID}
+          name: prep-${{ steps.run.outputs.date }}
           path: |
-            out/**/*.mp4
-            out/**/render_report.json
-            public/data/**/video_props.json
-            public/data/**/article.*
-            data/**/meta/*.json
-            data/**/*_report.json
+            public/data/${{ steps.run.outputs.date }}/
+            data/${{ steps.run.outputs.date }}/
+          if-no-files-found: error
+          retention-days: 2
+
+  render-blocks:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        block: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    env:
+      PYTHONPATH: scripts
+      CHROME_BIN: /usr/bin/google-chrome-stable
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: System deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg google-chrome-stable || sudo apt-get install -y ffmpeg chromium-browser
+          if [ ! -f /usr/bin/google-chrome-stable ]; then sudo ln -sf /usr/bin/chromium-browser /usr/bin/google-chrome-stable; fi
+
+      - name: Python deps
+        run: pip install -r requirements.txt
+
+      - name: Node deps
+        run: npm ci
+
+      - name: Ensure Remotion browser
+        run: npx remotion browser ensure
+
+      - name: Download prep assets
+        uses: actions/download-artifact@v4
+        with:
+          name: prep-${{ needs.prep.outputs.date }}
+          path: .
+
+      - name: Render block
+        shell: bash
+        run: |
+          python -X utf8 scripts/render.py --date "${{ needs.prep.outputs.date }}" \
+            --block-idx ${{ matrix.block }} --blocks ${{ env.RECAP_BLOCKS }} \
+            --workers 4 --remotion-concurrency 2
+
+      - name: Upload block
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: block-${{ needs.prep.outputs.date }}-${{ matrix.block }}
+          path: |
+            out/${{ needs.prep.outputs.date }}/
+          if-no-files-found: ignore
+          retention-days: 2
+
+  finish:
+    needs: render-blocks
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PYTHONPATH: scripts
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+      R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: System deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Python deps
+        run: pip install -r requirements.txt
+
+      - name: Download prep assets
+        uses: actions/download-artifact@v4
+        with:
+          name: prep-${{ needs.prep.outputs.date }}
+          path: .
+
+      - name: Download all blocks
+        uses: actions/download-artifact@v4
+        with:
+          pattern: block-${{ needs.prep.outputs.date }}-*
+          path: .
+
+      - name: Concat + verify
+        shell: bash
+        run: |
+          python -X utf8 scripts/render.py --date "${{ needs.prep.outputs.date }}" \
+            --concat-blocks --blocks ${{ env.RECAP_BLOCKS }}
+
+      - name: Publish R2
+        shell: bash
+        run: |
+          python -X utf8 scripts/publish_r2.py --date "${{ needs.prep.outputs.date }}"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: final-${{ needs.prep.outputs.date }}
+          path: |
+            out/${{ needs.prep.outputs.date }}/a_share_recap.mp4
+            out/${{ needs.prep.outputs.date }}/render_report.json
           if-no-files-found: ignore
           retention-days: 3
