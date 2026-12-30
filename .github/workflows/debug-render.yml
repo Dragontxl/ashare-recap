@@ -347,7 +347,8 @@ jobs:
 
   clip-concat:
     if: ${{ inputs.kind == 'clip' || inputs.kind == 'both' }}
-    needs: clip
+    # 需同时声明 prep（直接依赖），否则 needs.prep.outputs.* 为空（needs 上下文只含直接依赖）
+    needs: [clip, prep]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
