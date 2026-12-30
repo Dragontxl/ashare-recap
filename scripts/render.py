@@ -208,7 +208,8 @@ def concat_segments(tags: list[str], out_dir: Path, video: Path, total_frames: i
     cmd.append(str(video))
     res = subprocess.run(cmd, cwd=out_dir, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode != 0:
-        raise SystemExit(f"concat 合并失败: {res.stderr[:400]}")
+        # 真实错误在 stderr 尾部（版本横幅在前），截尾部便于定位
+        raise SystemExit(f"concat 合并失败: {res.stderr[-2000:]}")
     list_file.unlink(missing_ok=True)
 
 
