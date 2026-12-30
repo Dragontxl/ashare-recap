@@ -1,6 +1,7 @@
 import React from 'react';
 import { useCurrentFrame } from 'remotion';
 import type { Segment, Transition } from '../types';
+import { useGlobalProgress } from '../../../components/ProgressContext';
 
 function fmt(total: number, frame: number): string {
   const f = Math.max(0, Math.min(frame, total));
@@ -22,6 +23,7 @@ export function Subtitles({
   durationInFrames,
 }: SubtitlesProps): React.JSX.Element {
   const frame = useCurrentFrame();
+  const { globalStartFrame, globalDurationInFrames } = useGlobalProgress();
 
   let segIdx = -1;
   let local = 0;
@@ -59,9 +61,12 @@ export function Subtitles({
     accent = true;
   }
 
-  const progress = Math.max(0, Math.min(1, frame / Math.max(1, durationInFrames)));
-  const now = fmt(durationInFrames, frame);
-  const total = fmt(durationInFrames, durationInFrames);
+  // 整体进度：用全局起始帧 + 整片时长，而非模块内相对帧/模块时长
+  const gTotal = globalDurationInFrames || durationInFrames;
+  const gFrame = globalStartFrame + frame;
+  const progress = Math.max(0, Math.min(1, gFrame / Math.max(1, gTotal)));
+  const now = fmt(gTotal, gFrame);
+  const total = fmt(gTotal, gTotal);
 
   return (
     <div

@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { useCurrentFrame } from 'remotion';
 import type { Segment, Transition } from '../types';
+import { useGlobalProgress } from '../../../components/ProgressContext';
 
 function fmt(total: number, frame: number): string {
   const f = Math.max(0, Math.min(frame, total));
@@ -81,6 +82,7 @@ export function TitleBar({
   durationInFrames,
 }: TitleBarProps): React.JSX.Element {
   const frame = useCurrentFrame();
+  const { globalStartFrame, globalDurationInFrames } = useGlobalProgress();
 
   // 判断当前章节：语音段内用该段，转场窗口内显示下一段
   let chapterIndex = 0;
@@ -99,8 +101,11 @@ export function TitleBar({
     sectionTitle = segments[tr.toIndex]?.chapter ?? sectionTitle;
   }
 
-  const now = fmt(durationInFrames, frame);
-  const total = fmt(durationInFrames, durationInFrames);
+  // 整体时间：用全局起始帧 + 整片时长，而非模块内相对帧/模块时长
+  const gTotal = globalDurationInFrames || durationInFrames;
+  const gFrame = globalStartFrame + frame;
+  const now = fmt(gTotal, gFrame);
+  const total = fmt(gTotal, gTotal);
 
   return (
     <div

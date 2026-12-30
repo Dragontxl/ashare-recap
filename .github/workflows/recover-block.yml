@@ -59,8 +59,9 @@ jobs:
       - name: System deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg google-chrome-stable || sudo apt-get install -y ffmpeg chromium-browser
+          sudo apt-get install -y ffmpeg google-chrome-stable fonts-noto-cjk || sudo apt-get install -y ffmpeg chromium-browser fonts-noto-cjk
           if [ ! -f /usr/bin/google-chrome-stable ]; then sudo ln -sf /usr/bin/chromium-browser /usr/bin/google-chrome-stable; fi
+          fc-cache -f
 
       - name: Python deps
         run: pip install -r requirements.txt

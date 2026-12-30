@@ -2,6 +2,7 @@ import React from 'react';
 import { Sequence, useVideoConfig } from 'remotion';
 import type { Segment, Transition, VideoProps } from './types';
 import { ChapterCard } from './components/ChapterCard';
+import { ProgressContext } from './components/ProgressContext';
 
 // 各模块自带的 RecapVideo（负责其 SoftwareShell/TitleBar/Subtitles/配音）
 import { RecapVideo as PqjyVideo } from './modules/pqjy/RecapVideo';
@@ -160,20 +161,27 @@ export function RecapVideo(props: VideoProps): React.JSX.Element {
             durationInFrames={st.len}
             name={`stage-${st.module}`}
           >
-            <ModuleStage
-              module={st.module}
-              title={chapter?.name ?? st.module}
-              date={props.date}
-              startFrame={st.startFrame}
-              len={st.len}
-              segments={st.segments}
-              transitions={st.transitions}
-              views={props.views}
-              scale={props.scale}
-              softwareTop={props.softwareTop}
-              lead={props.lead}
-              tail={props.tail}
-            />
+            <ProgressContext.Provider
+              value={{
+                globalStartFrame: st.startFrame,
+                globalDurationInFrames: durationInFrames,
+              }}
+            >
+              <ModuleStage
+                module={st.module}
+                title={chapter?.name ?? st.module}
+                date={props.date}
+                startFrame={st.startFrame}
+                len={st.len}
+                segments={st.segments}
+                transitions={st.transitions}
+                views={props.views}
+                scale={props.scale}
+                softwareTop={props.softwareTop}
+                lead={props.lead}
+                tail={props.tail}
+              />
+            </ProgressContext.Provider>
           </Sequence>
         );
       })}
