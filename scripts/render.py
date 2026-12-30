@@ -192,6 +192,11 @@ def concat_segments(tags: list[str], out_dir: Path, video: Path, total_frames: i
     reencode_audio=True 时音频重编码为一条连续 AAC 流（-t total_dur 精确定长），
     规避逐段 AAC priming 造成的拼接间隙。
     """
+    # 统一为绝对路径：ffmpeg cwd=out_dir，若 out_dir 相对则输出路径会被嵌套解析
+    out_dir = Path(out_dir).resolve()
+    video = Path(video)
+    if not video.is_absolute():
+        video = out_dir / video.name
     parts = [out_dir / f"{t}.mp4" for t in tags]
     missing = [p.name for p in parts if not p.exists()]
     if missing:
