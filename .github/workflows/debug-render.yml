@@ -323,17 +323,28 @@ jobs:
       - name: Render clip block
         shell: bash
         run: |
-          python -X utf8 scripts/render.py --date "${{ inputs.date }}" \
-            --frame-start ${{ matrix.start }} --frame-end ${{ matrix.end }} \
-            --debug-tag block_${{ matrix.block }} \
-            --workers 4 --remotion-concurrency 2 --scale ${{ inputs.scale }}
+          set +e
+          for i in 1 2 3; do
+            echo "=== block ${{ matrix.block }} 尝试 $i/3 ==="
+            python -X utf8 scripts/render.py --date "${{ inputs.date }}" \
+              --frame-start ${{ matrix.start }} --frame-end ${{ matrix.end }} \
+              --debug-tag block_${{ matrix.block }} \
+              --workers 4 --remotion-concurrency 2 --scale ${{ inputs.scale }}
+            rc=$?
+            if [ $rc -eq 0 ]; then echo "块 ${{ matrix.block }} 渲染成功"; exit 0; fi
+            echo "块 ${{ matrix.block }} 第 $i 次失败 (rc=$rc)；已生成子段保留，10s 后重试复用"
+            sleep 10
+          done
+          echo "块 ${{ matrix.block }} 连续 3 次失败"
+          exit 1
 
       - name: Upload clip block
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: clipblock-${{ inputs.module }}-${{ matrix.block }}
-          path: out/${{ inputs.date }}/block_${{ matrix.block }}.mp4
-          if-no-files-found: error
+          path: out/${{ inputs.date }}/
+          if-no-files-found: ignore
           retention-days: 3
 
   clip-concat:
@@ -361,7 +372,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: clipblock-${{ inputs.module }}-*
-          path: out/${{ inputs.date }}
+          path: .
           merge-multiple: true
 
       - name: Concat clip blocks
