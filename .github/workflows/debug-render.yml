@@ -371,7 +371,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: clipblock-${{ inputs.module }}-*
-          path: .
+          path: out/${{ inputs.date }}
           merge-multiple: true
 
       - name: Concat clip blocks
