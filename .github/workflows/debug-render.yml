@@ -1,0 +1,227 @@
+name: Debug Render
+
+# 轻量调试渲染：只渲染目标模块的局部（采样帧 stills 和/或短片段 clip），
+# 并行、快速出片供人工查看，不发布 R2。改动满意后再落盘到 main 跑正式 daily-recap。
+#
+# 用法（在调试分支上手动触发 / API dispatch ref=<调试分支>）：
+#   module   ：目标模块 pqjy|jhjj|pmfp|lhbfp|zjzhw（默认 pqjy）
+#   kind     ：stills（多帧 PNG，默认）/ clip（短 mp4）/ both
+#   frac     ：采样位置（模块内百分比，逗号分隔，stills 用）
+#   offset   ：clip 起始偏移（帧，相对模块起点）
+#   clip_frames：clip 长度（帧）
+#   scale    ：输出缩放（1.0 全分辨率 1920x1080；0.5=960x540 加速预览，默认）
+#   prep_run ：复用此 run 的 prep-<date> artifact（含 video_props + data 资产）
+#
+# 产物以 artifact 上传，可在 Actions run 页面下载查看。
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: '交易日 YYYYMMDD'
+        required: false
+        default: '20261229'
+      module:
+        description: '目标模块 pqjy|jhjj|pmfp|lhbfp|zjzhw'
+        required: false
+        default: 'pqjy'
+      kind:
+        description: 'stills|clip|both'
+        required: false
+        default: 'both'
+      frac:
+        description: '采样位置（模块内百分比，逗号分隔）'
+        required: false
+        default: '0,25,50,75,99'
+      offset:
+        description: 'clip 起始偏移（帧，相对模块起点）'
+        required: false
+        default: '0'
+      clip_frames:
+        description: 'clip 长度（帧）'
+        required: false
+        default: '300'
+      scale:
+        description: '输出缩放（1.0 全分辨率；0.5 加速预览）'
+        required: false
+        default: '0.5'
+      prep_run:
+        description: '复用此 run 的 prep-<date> artifact'
+        required: false
+        default: '52720448500'
+
+concurrency:
+  group: debug-render
+  cancel-in-progress: true
+
+env:
+  PYTHONPATH: scripts
+  CHROME_BIN: /usr/bin/google-chrome-stable
+
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.compute.outputs.matrix }}
+      range: ${{ steps.compute.outputs.range }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Download prep assets
+        uses: actions/download-artifact@v4
+        with:
+          name: prep-${{ inputs.date }}
+          path: .
+          run-id: ${{ inputs.prep_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute frames
+        id: compute
+        shell: bash
+        run: |
+          python -X utf8 - "${{ inputs.date }}" "${{ inputs.module }}" "${{ inputs.frac }}" "${{ inputs.offset }}" "${{ inputs.clip_frames }}" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          date = sys.argv[1]; module = sys.argv[2]
+          frac = sys.argv[3]; offset = int(sys.argv[4]); clip = int(sys.argv[5])
+          props = json.loads(Path(f'public/data/{date}/video_props.json').read_text(encoding='utf-8'))
+          stage = next((s for s in props['stages'] if s['module'] == module), None)
+          if not stage:
+              print(f'ERROR: module {module} 不在 stages: {[s["module"] for s in props["stages"]]}')
+              sys.exit(2)
+          start = stage['startFrame']; length = stage['len']; end = start + length
+          frames = [min(start + round(length * p / 100), end - 1)
+                    for p in (int(x) for x in frac.split(',') if x.strip() != '')]
+          a = start + offset; b = min(a + clip, end)
+          matrix = json.dumps({"include": [{"frame": f} for f in frames]}, ensure_ascii=False)
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as o:
+              o.write(f'matrix={matrix}\n')
+              o.write(f'range={a},{b}\n')
+          print(f'module {module} frames [{start},{end}) len {length}')
+          print('stills:', frames)
+          print('clip range:', a, b)
+          PY
+
+      - name: Re-upload prep assets
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prep-${{ inputs.date }}
+          path: |
+            public/data/${{ inputs.date }}/
+            data/${{ inputs.date }}/
+          if-no-files-found: error
+          retention-days: 2
+
+  stills:
+    if: ${{ inputs.kind == 'stills' || inputs.kind == 'both' }}
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prep.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: System deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg google-chrome-stable fonts-noto-cjk || sudo apt-get install -y ffmpeg chromium-browser fonts-noto-cjk
+          if [ ! -f /usr/bin/google-chrome-stable ]; then sudo ln -sf /usr/bin/chromium-browser /usr/bin/google-chrome-stable; fi
+          fc-cache -f
+
+      - name: Python deps
+        run: pip install -r requirements.txt
+
+      - name: Node deps
+        run: npm ci
+
+      - name: Ensure Remotion browser
+        run: npx remotion browser ensure
+
+      - name: Download prep assets
+        uses: actions/download-artifact@v4
+        with:
+          name: prep-${{ inputs.date }}
+          path: .
+
+      - name: Render still
+        shell: bash
+        run: |
+          python -X utf8 scripts/render.py --date "${{ inputs.date }}" \
+            --still-frame ${{ matrix.frame }} --scale ${{ inputs.scale }}
+
+      - name: Upload still
+        uses: actions/upload-artifact@v4
+        with:
+          name: still-${{ inputs.module }}-${{ matrix.frame }}
+          path: out/${{ inputs.date }}/debug_still_${{ matrix.frame }}.png
+          if-no-files-found: error
+          retention-days: 3
+
+  clip:
+    if: ${{ inputs.kind == 'clip' || inputs.kind == 'both' }}
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: System deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg google-chrome-stable fonts-noto-cjk || sudo apt-get install -y ffmpeg chromium-browser fonts-noto-cjk
+          if [ ! -f /usr/bin/google-chrome-stable ]; then sudo ln -sf /usr/bin/chromium-browser /usr/bin/google-chrome-stable; fi
+          fc-cache -f
+
+      - name: Python deps
+        run: pip install -r requirements.txt
+
+      - name: Node deps
+        run: npm ci
+
+      - name: Ensure Remotion browser
+        run: npx remotion browser ensure
+
+      - name: Download prep assets
+        uses: actions/download-artifact@v4
+        with:
+          name: prep-${{ inputs.date }}
+          path: .
+
+      - name: Render clip
+        shell: bash
+        run: |
+          IFS=, read A B <<< "${{ needs.prep.outputs.range }}"
+          python -X utf8 scripts/render.py --date "${{ inputs.date }}" \
+            --frame-start "$A" --frame-end "$B" --debug-tag debug_clip \
+            --workers 4 --remotion-concurrency 2 --scale ${{ inputs.scale }}
+
+      - name: Upload clip
+        uses: actions/upload-artifact@v4
+        with:
+          name: clip-${{ inputs.module }}-${{ inputs.offset }}-${{ inputs.clip_frames }}
+          path: out/${{ inputs.date }}/debug_clip.mp4
+          if-no-files-found: error
+          retention-days: 3

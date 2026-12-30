@@ -31,7 +31,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from common import FPS, OUT_DIR, data_dir, normalize_date, now_iso, public_dir, read_json, setup_stdio, write_json
+from common import FPS, OUT_DIR, ROOT, data_dir, normalize_date, now_iso, public_dir, read_json, setup_stdio, write_json
 
 OUT_NAME = "a_share_recap.mp4"
 COMPOSITION = "RecapVideo"
@@ -74,7 +74,7 @@ def extract_still(frame: int, out_png: Path, video: Path) -> None:
 
 
 def _render_attempt(start: int, end: int, tag: str, props: Path, out_dir: Path,
-                    remotion_concurrency: int, browser: str | None) -> None:
+                    remotion_concurrency: int, browser: str | None, scale: float = 1.0) -> None:
     """单次渲染 [start,end) → {tag}.mp4（视频 copy + 音频 aac 重编码对齐）。
 
     成功返回 None；失败清理产物并抛 RuntimeError（超时杀进程组）。
@@ -85,7 +85,8 @@ def _render_attempt(start: int, end: int, tag: str, props: Path, out_dir: Path,
     ok = out_dir / f"{tag}.mp4"
     cmd = ["npx", "remotion", "render", ENTRY, COMPOSITION, str(raw),
            f"--frames={start}-{end - 1}", f"--props={props}",
-           "--concurrency", str(remotion_concurrency), "--codec", "h264", "--crf", "18"]
+           "--concurrency", str(remotion_concurrency), "--codec", "h264", "--crf", "18",
+           "--scale", str(scale)]
     if browser:
         cmd += ["--browser-executable", browser]
     dur = frames / FPS
@@ -129,7 +130,7 @@ def _render_attempt(start: int, end: int, tag: str, props: Path, out_dir: Path,
 
 def render_segment(start: int, end: int, tag: str, props: Path, out_dir: Path,
                    remotion_concurrency: int, cmd_log: list, lock: threading.Lock,
-                   browser: str | None = None) -> dict:
+                   browser: str | None = None, scale: float = 1.0) -> dict:
     """渲染 [start,end) 为独立 mp4；3 次尝试全失败后对半细分递归（新 Chrome 会话），保证推进。
 
     对半细分降低单次渲染帧数与资源占用：挂死/过慢区间用新会话重试，正常区间独立成片，
@@ -140,7 +141,7 @@ def render_segment(start: int, end: int, tag: str, props: Path, out_dir: Path,
     last_err = ""
     for attempt in range(1, 4):  # 3 次尝试（Chrome 启动超时 / remotion 挂死等间歇性故障）
         try:
-            _render_attempt(start, end, tag, props, out_dir, remotion_concurrency, browser)
+            _render_attempt(start, end, tag, props, out_dir, remotion_concurrency, browser, scale)
             break
         except RuntimeError as e:
             last_err = str(e)
@@ -156,9 +157,9 @@ def render_segment(start: int, end: int, tag: str, props: Path, out_dir: Path,
             print(f"[render] {tag} 细分 [{start},{end})={frames}帧 → "
                   f"[{start},{mid})+[{mid},{end})（{last_err}）", flush=True)
             render_segment(start, mid, lt, props, out_dir, remotion_concurrency,
-                           cmd_log, lock, browser)
+                           cmd_log, lock, browser, scale)
             render_segment(mid, end, rt, props, out_dir, remotion_concurrency,
-                           cmd_log, lock, browser)
+                           cmd_log, lock, browser, scale)
             concat_segments([lt, rt], out_dir, out_dir / f"{tag}.mp4", frames, reencode_audio=True)
             for t in (lt, rt):
                 (out_dir / f"{t}.mp4").unlink(missing_ok=True)
@@ -172,12 +173,13 @@ def render_segment(start: int, end: int, tag: str, props: Path, out_dir: Path,
 
 
 def render_unit(unit: dict, props: Path, out_dir: Path, remotion_concurrency: int,
-                cmd_log: list, lock: threading.Lock, browser: str | None = None) -> dict:
+                cmd_log: list, lock: threading.Lock, browser: str | None = None,
+                scale: float = 1.0) -> dict:
     """渲染一个单元（子进程阻塞；在线程池中运行）。"""
     u = unit["unit"]
     a, b = unit["frames"]
     r = render_segment(a, b, f"unit_{u:02d}", props, out_dir, remotion_concurrency,
-                       cmd_log, lock, browser)
+                       cmd_log, lock, browser, scale)
     (out_dir / f"unit_{u:02d}.done").write_text(now_iso(), encoding="utf-8")
     r["unit"] = u
     return r
@@ -231,35 +233,46 @@ def split_range(start: int, end: int, w: int) -> list[tuple[int, int]]:
     return subs
 
 
-def render_block(idx: int, n: int, total: int, props: Path, out_dir: Path,
-                 workers: int, remotion_concurrency: int, browser: str | None) -> dict:
-    """渲染第 idx 块：内部按 workers 切子段并行渲染，再 concat 为 block_<idx>.mp4。"""
-    a, b = block_range(idx, n, total)
+def render_range(a: int, b: int, tag: str, props: Path, out_dir: Path,
+                 workers: int, remotion_concurrency: int, browser: str | None,
+                 scale: float = 1.0) -> dict:
+    """渲染任意帧区间 [a,b) → {tag}.mp4：内部按 workers 切子段并行，再 concat。"""
     subs = split_range(a, b, workers)
     lock = threading.Lock()
     cmd_log = []
-    tags = [f"sub_{k:02d}" for k in range(len(subs))]
+    tags = [f"{tag}_sub_{k:02d}" for k in range(len(subs))]
     missing = []
     for k, (sa, sb) in enumerate(subs):
-        tag = f"sub_{k:02d}"
-        if valid_segment(out_dir / f"{tag}.mp4", sb - sa):
-            print(f"[render] {tag} 复用已合成子段 [{sa},{sb})={sb - sa}帧（增量）", flush=True)
+        t = tags[k]
+        if valid_segment(out_dir / f"{t}.mp4", sb - sa):
+            print(f"[render] {t} 复用已合成子段 [{sa},{sb})={sb - sa}帧（增量）", flush=True)
         else:
-            missing.append((sa, sb, tag))
+            missing.append((sa, sb, t))
     if missing:
         with ThreadPoolExecutor(max_workers=len(subs)) as pool:
-            futs = {pool.submit(render_segment, sa, sb, tag, props, out_dir,
-                                remotion_concurrency, cmd_log, lock, browser): (sa, sb)
-                    for sa, sb, tag in missing}
+            futs = {pool.submit(render_segment, sa, sb, t, props, out_dir,
+                                remotion_concurrency, cmd_log, lock, browser, scale): (sa, sb)
+                    for sa, sb, t in missing}
             for fut in as_completed(futs):
                 fut.result()  # 失败即抛出
-    block_video = out_dir / f"block_{idx:02d}.mp4"
-    concat_segments(tags, out_dir, block_video, b - a, reencode_audio=True)
+    video = out_dir / f"{tag}.mp4"
+    concat_segments(tags, out_dir, video, b - a, reencode_audio=True)
     for t in tags:
         (out_dir / f"{t}.mp4").unlink(missing_ok=True)
-    print(f"[render] block_{idx:02d} 完成：帧 [{a},{b}) = {b - a} 帧 → {block_video.name}", flush=True)
-    return {"block": idx, "frames": [a, b], "durationSec": round((b - a) / FPS, 3),
+    print(f"[render] {tag} 完成：帧 [{a},{b}) = {b - a} 帧 → {video.name}", flush=True)
+    return {"tag": tag, "frames": [a, b], "durationSec": round((b - a) / FPS, 3),
             "commands": cmd_log}
+
+
+def render_block(idx: int, n: int, total: int, props: Path, out_dir: Path,
+                 workers: int, remotion_concurrency: int, browser: str | None,
+                 scale: float = 1.0) -> dict:
+    """渲染第 idx 块：内部按 workers 切子段并行渲染，再 concat 为 block_<idx>.mp4。"""
+    a, b = block_range(idx, n, total)
+    r = render_range(a, b, f"block_{idx:02d}", props, out_dir, workers,
+                     remotion_concurrency, browser, scale)
+    r["block"] = idx
+    return r
 
 
 def concat_blocks(n: int, out_dir: Path, video: Path, total: int) -> None:
@@ -338,6 +351,12 @@ def main() -> int:
     ap.add_argument("--block-idx", type=int, default=-1, help="分块模式：渲染第 idx 块")
     ap.add_argument("--blocks", type=int, default=1, help="分块模式：总块数")
     ap.add_argument("--concat-blocks", action="store_true", help="分块模式：合并全部块成片并校验")
+    # 调试局部渲染：任意帧区间出 mp4（复用分块内部逻辑），或单帧 still 出 png
+    ap.add_argument("--frame-start", type=int, default=-1, help="调试：起始帧（含）")
+    ap.add_argument("--frame-end", type=int, default=-1, help="调试：结束帧（不含）")
+    ap.add_argument("--debug-tag", default="debug", help="调试：输出文件名前缀")
+    ap.add_argument("--still-frame", type=int, default=-1, help="调试：渲染单帧 PNG（绝对帧号）")
+    ap.add_argument("--scale", type=float, default=1.0, help="输出缩放（如 0.5 加速预览）")
     args = ap.parse_args()
     date = normalize_date(args.date)
     props = public_dir(date) / "video_props.json"
@@ -352,6 +371,34 @@ def main() -> int:
     if not units:
         raise SystemExit("video_props 缺 units，请重跑 build_timeline.py")
     browser = args.browser_executable or os.environ.get("CHROME_BIN", "") or None
+
+    # ---- 调试：单帧 still（超快，验证布局/中文/进度条位置）----
+    if args.still_frame >= 0:
+        frame = args.still_frame
+        out_png = out_dir / f"debug_still_{frame}.png"
+        cmd = ["npx", "remotion", "still", ENTRY, COMPOSITION, str(out_png),
+               f"--frame={frame}", f"--props={props}", "--scale", str(args.scale)]
+        if browser:
+            cmd += ["--browser-executable", browser]
+        last_err = ""
+        for attempt in range(1, 4):
+            res = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace")
+            if res.returncode == 0:
+                print(f"[render] still 完成：frame {frame} → {out_png}", flush=True)
+                return 0
+            last_err = (res.stderr or res.stdout)[-300:]
+            print(f"[render] still 第{attempt}次失败: {last_err}", flush=True)
+            time.sleep(3 * attempt)
+        raise SystemExit(f"still 渲染失败（frame {frame}）: {last_err}")
+
+    # ---- 调试：任意帧区间出 mp4 ----
+    if args.frame_start >= 0 and args.frame_end > args.frame_start:
+        r = render_range(args.frame_start, args.frame_end, args.debug_tag, props, out_dir,
+                         max(args.workers, 1), args.remotion_concurrency, browser, args.scale)
+        write_json(out_dir / f"{args.debug_tag}_report.json", {
+            "date": date, "generatedAt": now_iso(), "scale": args.scale, **r})
+        return 0
 
     # ---- 分块：单块渲染（block job）----
     if args.block_idx >= 0:
