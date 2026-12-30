@@ -400,8 +400,8 @@ async function doLogin(){
 }
 function fmt(iso){if(!iso)return '-';const d=new Date(iso);return isNaN(d)?iso:d.toLocaleString('zh-CN',{hour12:false});}
 function runRow(r){
-  const status=r.status==='completed'?(r.conclusion==='success'?'<span class="status-ok">成功</span>':r.conclusion==='skipped'?'跳过':`<span class="status-bad">${r.conclusion||''}</span>`):`进行中（${r.status}）`;
-  return \`<tr><td>${r.run_number}</td><td>${status}</td><td>${r.conclusion||'-'}</td><td>${r.display_title||'-'}</td><td>${fmt(r.created_at)}</td><td><a href="${r.html_url}" target="_blank">日志</a></td></tr>\`;
+  const status=r.status==='completed'?(r.conclusion==='success'?'<span class="status-ok">成功</span>':r.conclusion==='skipped'?'跳过':\`<span class="status-bad">\${r.conclusion||''}</span>\`):\`进行中（\${r.status}）\`;
+  return \`<tr><td>\${r.run_number}</td><td>\${status}</td><td>\${r.conclusion||'-'}</td><td>\${r.display_title||'-'}</td><td>\${fmt(r.created_at)}</td><td><a href="\${r.html_url}" target="_blank">日志</a></td></tr>\`;
 }
 async function load(){
   try{
