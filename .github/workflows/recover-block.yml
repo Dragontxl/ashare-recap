@@ -1,0 +1,136 @@
+name: Recover A股 Recap block
+
+# 恢复流程：复用上一次 run 的 prep + 其余块产物，只重渲染缺失败的 1 块，再 concat+校验+publish。
+# 用于 run 因单块 remotion 挂死被取消、其余块已成功的情形（如 run5 block10）。
+# 触发：仅 workflow_dispatch。
+#
+# 单 job 关键路径 ≈ 目标块渲染 30–42min + concat/校验 3min + publish 1min ≈ 45min。
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: '交易日 YYYYMMDD'
+        required: true
+        default: '20261229'
+      resume_from_run:
+        description: '恢复来源 run id（该 run 的 prep + 其余块 artifact）'
+        required: true
+        default: '52659008600'
+      block:
+        description: '要重渲染的块序号（0–14）'
+        required: true
+        default: '10'
+      publish:
+        description: '上传 R2（true/false）'
+        required: false
+        default: 'true'
+
+concurrency:
+  group: daily-recap-recover-${{ github.event.inputs.date }}
+  cancel-in-progress: false
+
+env:
+  RECAP_BLOCKS: 15
+
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    # 单块渲染 30–42min，留足超时重试（每次挂死 +20min，3 次）
+    timeout-minutes: 110
+    env:
+      PYTHONPATH: scripts
+      CHROME_BIN: /usr/bin/google-chrome-stable
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+      R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: System deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg google-chrome-stable || sudo apt-get install -y ffmpeg chromium-browser
+          if [ ! -f /usr/bin/google-chrome-stable ]; then sudo ln -sf /usr/bin/chromium-browser /usr/bin/google-chrome-stable; fi
+
+      - name: Python deps
+        run: pip install -r requirements.txt
+
+      - name: Node deps
+        run: npm ci
+
+      - name: Ensure Remotion browser
+        run: npx remotion browser ensure
+
+      # 复用恢复来源 run 的 prep 资产（public/data/<date> + data/<date>）
+      - name: Download prep assets
+        uses: actions/download-artifact@v4
+        with:
+          name: prep-${{ inputs.date }}
+          path: .
+          run-id: ${{ inputs.resume_from_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # 复用恢复来源 run 的全部块产物（含残缺的目标块，下一步清掉）
+      - name: Download all blocks
+        uses: actions/download-artifact@v4
+        with:
+          pattern: block-${{ inputs.date }}-*
+          path: .
+          run-id: ${{ inputs.resume_from_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # 清掉残缺的目标块与所有子段产物，避免干扰重渲染
+      - name: Clean stale target block
+        shell: bash
+        run: |
+          BLOCK=${{ inputs.block }}
+          PAD=$(printf "%02d" "$BLOCK")
+          rm -f "out/${{ inputs.date }}/block_${PAD}.mp4" \
+                "out/${{ inputs.date }}/block_${PAD}_report.json" \
+                out/${{ inputs.date }}/sub_*.mp4 \
+                out/${{ inputs.date }}/sub_*_raw.mp4 \
+                out/${{ inputs.date }}/concat.txt
+          echo "已清理块 ${PAD} 残留；现 out/${{ inputs.date }}/ 内容："
+          ls -la "out/${{ inputs.date }}/" || true
+
+      # 只重渲染目标块（render.py 已带 20min 硬超时 + 进程组杀死 + 3 次重试）
+      - name: Render target block
+        shell: bash
+        run: |
+          python -X utf8 scripts/render.py --date "${{ inputs.date }}" \
+            --block-idx ${{ inputs.block }} --blocks ${{ env.RECAP_BLOCKS }} \
+            --workers 4 --remotion-concurrency 2
+
+      # 合并全部 15 块 + 音频重编码 + 校验/抽帧
+      - name: Concat + verify
+        shell: bash
+        run: |
+          python -X utf8 scripts/render.py --date "${{ inputs.date }}" \
+            --concat-blocks --blocks ${{ env.RECAP_BLOCKS }}
+
+      - name: Publish R2
+        if: ${{ inputs.publish == 'true' }}
+        shell: bash
+        run: |
+          python -X utf8 scripts/publish_r2.py --date "${{ inputs.date }}"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: final-${{ inputs.date }}
+          path: |
+            out/${{ inputs.date }}/a_share_recap.mp4
+            out/${{ inputs.date }}/render_report.json
+          if-no-files-found: ignore
+          retention-days: 3
