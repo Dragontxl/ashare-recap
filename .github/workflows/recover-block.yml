@@ -81,12 +81,14 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # 复用恢复来源 run 的全部块产物（含残缺的目标块，下一步清掉）
-      # merge-multiple:true 让 pattern 匹配的多 artifact 合并进 out/<date>/（否则各自进子目录）
+      # 块 artifact 根内容为 block_XX.mp4 / sub_XX.mp4（无 out/<date>/ 前缀），
+      # 故 path 设为 out/<date>，让它们直接落入 concat/render 期望的位置。
+      # merge-multiple:true 让 pattern 匹配的多 artifact 合并（否则各自进子目录）。
       - name: Download all blocks
         uses: actions/download-artifact@v4
         with:
           pattern: block-${{ inputs.date }}-*
-          path: .
+          path: out/${{ inputs.date }}
           merge-multiple: true
           run-id: ${{ inputs.resume_from_run }}
           github-token: ${{ secrets.GITHUB_TOKEN }}

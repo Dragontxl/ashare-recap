@@ -229,7 +229,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: block-${{ needs.prep.outputs.date }}-*
-          path: .
+          path: out/${{ needs.prep.outputs.date }}
           merge-multiple: true
 
       - name: Concat + verify
