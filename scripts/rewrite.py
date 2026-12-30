@@ -251,8 +251,17 @@ def llm_rewrite(module: str, seg_meta: dict, text: str, facts: dict, links: dict
 
 def ensure_canonical(text: str, module: str, seg_meta: dict, facts: dict) -> str:
     """确保关键事实数字未被改写时丢失：缺失则回退原确定性文本由调用方处理。"""
-    if module not in ("zjzhw", "pmfp"):
+    if module not in ("zjzhw", "pmfp", "jhjj"):
         return text
+    if module == "jhjj":
+        # 仅 opening 校验三个竞价数字（generate_script 已确定性注入 opening）；
+        # 任一缺失 → 回退确定性文本（即含数字的 base）。
+        if seg_meta.get("kind") != "opening":
+            return text
+        auc = facts.get("auction") or {}
+        miss = [str(auc[k]) for k in ("limitUpCount", "limitDownCount", "upCount")
+                if auc.get(k) is not None and str(auc[k]) not in text]
+        return "" if miss else text
     sh = (facts.get("index") or {}).get("sh") or {}
     close = (facts.get("close") or {})
     need = []
@@ -312,7 +321,7 @@ def rewrite_module(module: str, date: str, facts: dict, links: dict, *, use_llm:
                     errors += 1
             final = candidate or base
             # 关键事实校验：数字被改写丢失 → 回退确定性 base
-            if module in ("zjzhw", "pmfp"):
+            if module in ("zjzhw", "pmfp", "jhjj"):
                 if not ensure_canonical(final, module, meta, facts):
                     final = base
             final = scrub(final)

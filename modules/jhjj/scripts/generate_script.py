@@ -306,6 +306,38 @@ def locate_anchor(info: dict, anchor: str) -> int | None:
 # Main
 # ---------------------------------------------------------------------------
 
+_AUCTION_NUM_KEYS = [
+    ("竞价涨停家数", "竞价涨停"),
+    ("竞价跌停家数", "竞价跌停"),
+    ("竞价上涨", "竞价上涨"),
+]
+
+
+def _ensure_auction_numbers(script: dict, stats: dict) -> dict:
+    """确定性兜底：把竞价关键数字补进 opening.text（若缺失）。
+
+    仅当 LLM 输出漏掉某数字时，在 opening 末尾追加「，竞价XX N家」。
+    数字取自已解析的竞价统计（stats），保证与画面/数据一致，
+    使下游 consistency C4（竞价指标一致，fatal）恒通过。
+    """
+    opening = script.get("opening") or {}
+    text = opening.get("text") or ""
+    add = []
+    for key, label in _AUCTION_NUM_KEYS:
+        raw = str(stats.get(key, ""))
+        num = ""
+        m = re.match(r"(\d+)", raw)
+        if m:
+            num = m.group(1)
+        if num and num not in text:
+            add.append(f"{label}{num}家")
+    if add and text:
+        opening["text"] = text + "，" + "、".join(add)
+        script["opening"] = opening
+        print(f"[script] 确定性补齐 opening 竞价数字: {add}", flush=True)
+    return script
+
+
 def main() -> int:
     setup_stdio()
     ap = argparse.ArgumentParser()
@@ -410,6 +442,9 @@ def main() -> int:
 
     final["date"] = date
     final["title"] = meta.get("title") or f"{date[:4]}年{date[4:6]}月{date[6:8]}日 A股竞价复盘"
+    # 确定性兜底：确保 opening 保留竞价关键数字（LLM 限流下可能丢精确值，
+    # 会触发下游 consistency C4 致命门禁）。仅在缺失时追加，数字取自解析数据。
+    final = _ensure_auction_numbers(final, jjlive["daban"].get("stats") or {})
     final["llm"] = {
         "model": cfg("AGNES_MODEL", "agnes-3.0-flash"),
         "base_url": cfg("AGNES_BASE_URL", "https://api.agnes-ai.cn/v1"),
