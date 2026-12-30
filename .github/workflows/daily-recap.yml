@@ -24,6 +24,10 @@ on:
         description: '上传 R2（true/false；隐含渲染成片）'
         required: false
         default: 'true'
+      resume_from_run:
+        description: '复用此 run 的 prep 资产（跳过 LLM/TTS；如 52659008600）'
+        required: false
+        default: ''
 
 concurrency:
   group: daily-recap
@@ -58,7 +62,7 @@ jobs:
       R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
       CHROME_BIN: /usr/bin/google-chrome-stable
     outputs:
-      date: ${{ steps.run.outputs.date }}
+      date: ${{ steps.run.outputs.date || steps.resume.outputs.date }}
     steps:
       - uses: actions/checkout@v4
 
@@ -113,6 +117,7 @@ jobs:
 
       - name: Run pipeline (gate→timeline)
         id: run
+        if: ${{ inputs.resume_from_run == '' }}
         shell: bash
         run: |
           DATE="${{ github.event.inputs.date }}"
@@ -123,14 +128,33 @@ jobs:
           python -X utf8 scripts/run_daily.py "${ARGS[@]}"
           # run_daily 已写 GITHUB_OUTPUT：date/trading_day/result/skip
 
+      # 复用历史 prep（如 LLM 限流时）：从 resume_from_run 下载完整 prep-<date>，
+      # 跳过 LLM/TTS；下面 Upload prep assets 会把它透传为本 run 的 prep-<date>。
+      - name: Resume prep from run
+        if: ${{ inputs.resume_from_run != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: prep-${{ github.event.inputs.date }}
+          path: .
+          run-id: ${{ inputs.resume_from_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Emit resume date
+        id: resume
+        if: ${{ inputs.resume_from_run != '' }}
+        shell: bash
+        run: |
+          echo "date=${{ github.event.inputs.date }}" >> "$GITHUB_OUTPUT"
+          echo "[prep] 复用 run ${{ inputs.resume_from_run }} 的 prep-${{ github.event.inputs.date }}"
+
       - name: Upload prep assets
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: prep-${{ steps.run.outputs.date }}
+          name: prep-${{ steps.run.outputs.date || steps.resume.outputs.date }}
           path: |
-            public/data/${{ steps.run.outputs.date }}/
-            data/${{ steps.run.outputs.date }}/
+            public/data/${{ steps.run.outputs.date || steps.resume.outputs.date }}/
+            data/${{ steps.run.outputs.date || steps.resume.outputs.date }}/
           if-no-files-found: error
           retention-days: 2
 
