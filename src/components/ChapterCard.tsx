@@ -1,6 +1,7 @@
 import React from 'react';
 import { Audio, Sequence, staticFile, useCurrentFrame } from 'remotion';
 import type { Segment } from '../types';
+import { OpeningScene } from './OpeningScene';
 
 type CardProps = {
   card: Segment; // voiceStart 已重基到本地
@@ -25,6 +26,7 @@ export function ChapterCard({ card, durationInFrames, cardFade, dateText }: Card
   const cue = card.cues.find((c) => local >= c.startFrame && local < c.endFrame);
   const subText = cue ? cue.text : card.narration;
   const accent = card.kind !== 'opening';
+  const opening = card.kind === 'opening' && !!card.metrics;
 
   return (
     <div
@@ -39,65 +41,69 @@ export function ChapterCard({ card, durationInFrames, cardFade, dateText }: Card
         opacity,
       }}
     >
-      {/* 中央标题区 */}
-      <div
-        style={{
-          position: 'absolute',
-          left: 0,
-          top: 280,
-          width: 1920,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 22,
-        }}
-      >
+      {opening ? (
+        <OpeningScene metrics={card.metrics!} dateText={dateText} />
+      ) : (
+        /* 中央标题区（桥段卡 / 无 metrics 的开场兜底） */
         <div
           style={{
-            fontFamily: '"Microsoft YaHei", Arial, sans-serif',
-            fontSize: 30,
-            fontWeight: 600,
-            letterSpacing: 8,
-            color: 'rgba(255,255,255,0.55)',
+            position: 'absolute',
+            left: 0,
+            top: 280,
+            width: 1920,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 22,
           }}
         >
-          {card.chapter}
+          <div
+            style={{
+              fontFamily: '"Microsoft YaHei", Arial, sans-serif',
+              fontSize: 30,
+              fontWeight: 600,
+              letterSpacing: 8,
+              color: 'rgba(255,255,255,0.55)',
+            }}
+          >
+            {card.chapter}
+          </div>
+          <div
+            style={{
+              width: 120,
+              height: 3,
+              borderRadius: 2,
+              background: 'linear-gradient(90deg, transparent, #fb923c, transparent)',
+            }}
+          />
+          <div
+            style={{
+              fontFamily: '"Microsoft YaHei", Arial, sans-serif',
+              fontSize: 64,
+              fontWeight: 800,
+              letterSpacing: 4,
+              color: accent ? '#fb923c' : '#ffffff',
+              textShadow: '0 6px 28px rgba(0,0,0,0.6)',
+              textAlign: 'center',
+              maxWidth: 1600,
+            }}
+          >
+            {card.title}
+          </div>
+          <div
+            style={{
+              fontFamily: '"Microsoft YaHei", Arial, sans-serif',
+              fontSize: 26,
+              fontWeight: 500,
+              letterSpacing: 2,
+              color: 'rgba(255,255,255,0.78)',
+              marginTop: 6,
+            }}
+          >
+            {dateText}
+          </div>
         </div>
-        <div
-          style={{
-            width: 120,
-            height: 3,
-            borderRadius: 2,
-            background: 'linear-gradient(90deg, transparent, #fb923c, transparent)',
-          }}
-        />
-        <div
-          style={{
-            fontFamily: '"Microsoft YaHei", Arial, sans-serif',
-            fontSize: 64,
-            fontWeight: 800,
-            letterSpacing: 4,
-            color: accent ? '#fb923c' : '#ffffff',
-            textShadow: '0 6px 28px rgba(0,0,0,0.6)',
-            textAlign: 'center',
-            maxWidth: 1600,
-          }}
-        >
-          {card.title}
-        </div>
-        <div
-          style={{
-            fontFamily: '"Microsoft YaHei", Arial, sans-serif',
-            fontSize: 26,
-            fontWeight: 500,
-            letterSpacing: 2,
-            color: 'rgba(255,255,255,0.78)',
-            marginTop: 6,
-          }}
-        >
-          {dateText}
-        </div>
-      </div>
+      )}
 
       {/* 底部字幕 */}
       <div

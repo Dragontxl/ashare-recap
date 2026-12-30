@@ -56,6 +56,39 @@ def _fmt(v, nd=2):
         return str(v)
 
 
+def opening_metrics(facts: dict) -> dict:
+    """开场卡结构化指标（确定性，无 LLM）：从 facts 抽关键数字供数字卡片渲染。
+
+    多头强度由涨跌家数比 ratio=up/down 派生：strength = ratio/(1+ratio)*100。
+    """
+    sh = (facts.get("index") or {}).get("sh") or {}
+    close = facts.get("close") or {}
+    auc = facts.get("auction") or {}
+    ratio = 0.0
+    try:
+        ratio = float(close.get("ratio") or 0)
+    except (TypeError, ValueError):
+        ratio = 0.0
+    strength = round(ratio / (1 + ratio) * 100) if ratio > 0 else None
+    return {
+        "index": {
+            "close": sh.get("close"), "change": sh.get("change"),
+            "changePct": sh.get("changePct"), "high": sh.get("high"), "low": sh.get("low"),
+            "shape": sh.get("shape"),
+        },
+        "amount": {"text": close.get("amountText"), "deltaText": close.get("amountDeltaText"),
+                   "yi": close.get("amountYi")},
+        "breadth": {"up": close.get("up"), "upDelta": close.get("upDelta"),
+                    "ratio": close.get("ratio"), "limitUp": close.get("limitUp"),
+                    "limitDown": close.get("limitDown"), "brokenRate": close.get("brokenRate"),
+                    "lianban": close.get("lianban")},
+        "sentiment": {"text": close.get("sentiment"), "strength": strength},
+        "auction": {"limitUpCount": auc.get("limitUpCount"),
+                    "limitDownCount": auc.get("limitDownCount"),
+                    "upCount": auc.get("upCount")},
+    }
+
+
 def _a_cats_for(links: dict, module: str) -> list[str]:
     out = []
     for c in links.get("catalysts") or []:
@@ -95,6 +128,7 @@ def build_cards(date: str, facts: dict, links: dict) -> list[dict]:
         ),
         "chips": chips((f"上证 {abs(pct)}%", "bad"), (f"涨停{close.get('limitUp')} / 跌停{close.get('limitDown')}", "bad"),
                        (f"成交{close.get('amountText')}", "warn")),
+        "metrics": opening_metrics(facts),
     }
 
     # card_01 过渡①→② 盘前纪要→集合竞价

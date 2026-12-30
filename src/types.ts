@@ -5,6 +5,41 @@ export type Cue = {
   endFrame: number;
 };
 
+/** 开场卡数字卡片结构化指标（由 build_bridge_script.opening_metrics 生成） */
+export type OpeningMetrics = {
+  index?: {
+    close?: number;
+    change?: number;
+    changePct?: number;
+    high?: number;
+    low?: number;
+    shape?: string;
+  };
+  amount?: {
+    text?: string;
+    deltaText?: string;
+    yi?: number;
+  };
+  breadth?: {
+    up?: number;
+    upDelta?: number;
+    ratio?: number;
+    limitUp?: number;
+    limitDown?: number;
+    brokenRate?: number;
+    lianban?: number;
+  };
+  sentiment?: {
+    text?: string;
+    strength?: number | null;
+  };
+  auction?: {
+    limitUpCount?: number;
+    limitDownCount?: number;
+    upCount?: number;
+  };
+};
+
 export type Segment = {
   index: number;
   kind: string;
@@ -23,6 +58,8 @@ export type Segment = {
   audioFrames: number;
   durationFrames: number;
   cues: Cue[];
+  // 开场卡数字卡片指标
+  metrics?: OpeningMetrics;
   // pqjy / jhjj 文档滚动字段
   line?: number | null;
   anchor?: string;

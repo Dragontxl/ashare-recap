@@ -21,7 +21,7 @@ on:
         required: false
         default: '20261229'
       module:
-        description: '目标模块 pqjy|jhjj|pmfp|lhbfp|zjzhw'
+        description: '目标模块 pqjy|jhjj|pmfp|lhbfp|zjzhw|opening(开场卡)'
         required: false
         default: 'pqjy'
       kind:
@@ -89,11 +89,16 @@ jobs:
           date = sys.argv[1]; module = sys.argv[2]
           frac = sys.argv[3]; offset = int(sys.argv[4]); clip = int(sys.argv[5])
           props = json.loads(Path(f'public/data/{date}/video_props.json').read_text(encoding='utf-8'))
-          stage = next((s for s in props['stages'] if s['module'] == module), None)
-          if not stage:
-              print(f'ERROR: module {module} 不在 stages: {[s["module"] for s in props["stages"]]}')
-              sys.exit(2)
-          start = stage['startFrame']; length = stage['len']; end = start + length
+          if module == 'opening':
+              # 开场卡 card_00（startFrame 最小者），位于所有模块之前
+              card0 = min((c for c in props['cards']), key=lambda c: c.get('startFrame', 0))
+              start = card0['startFrame']; length = card0['len']; end = start + length
+          else:
+              stage = next((s for s in props['stages'] if s['module'] == module), None)
+              if not stage:
+                  print(f'ERROR: module {module} 不在 stages: {[s["module"] for s in props["stages"]]}')
+                  sys.exit(2)
+              start = stage['startFrame']; length = stage['len']; end = start + length
           frames = [min(start + round(length * p / 100), end - 1)
                     for p in (int(x) for x in frac.split(',') if x.strip() != '')]
           a = start + offset; b = min(a + clip, end)
@@ -105,6 +110,11 @@ jobs:
           print('stills:', frames)
           print('clip range:', a, b)
           PY
+
+      - name: Inject opening metrics
+        shell: bash
+        run: |
+          python -X utf8 scripts/patch_opening_metrics.py --date "${{ inputs.date }}"
 
       - name: Re-upload prep assets
         if: always()
