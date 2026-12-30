@@ -113,7 +113,7 @@ def apply_outlook_structure_reveals(views: dict, seg: dict) -> None:
     out["structureReveal"] = round(r.get("structure", 0.06), 4)
     out["shortReveal"] = round(r.get("short", 0.25), 4)
     out["midReveal"] = round(r.get("mid", 0.55), 4)
-    strategies = out.get("strategies") or []
+    strategies = [s for s in (out.get("strategies") or []) if isinstance(s, dict)]
     if len(strategies) >= 1:
         strategies[0]["reveal"] = out["shortReveal"]
     if len(strategies) >= 2:
@@ -122,7 +122,7 @@ def apply_outlook_structure_reveals(views: dict, seg: dict) -> None:
 
 def apply_outlook_risks_reveals(views: dict, seg: dict) -> None:
     out = views.get("outlook") or {}
-    risks = out.get("risks") or []
+    risks = [x for x in (out.get("risks") or []) if isinstance(x, dict)]
     narration = seg["narration"]
     order = []
     for i, x in enumerate(risks):

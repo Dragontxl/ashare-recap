@@ -138,6 +138,36 @@ def build_prompt(date: str, views: dict, facts: dict) -> str:
     )
 
 
+def _valid_outlook(obj) -> bool:
+    """schema 校验：strategies/directions/risks 必须为 dict 列表，items 为 dict 列表。
+
+    LLM 在限流/异常时会返回畸形结构（如 strategies 混入字符串），
+    必须在落盘前拦截，否则下游 build_script/build_timeline 会崩。
+    """
+    if not isinstance(obj, dict):
+        return False
+    for key in ("strategies", "directions", "risks"):
+        v = obj.get(key)
+        if v is not None and not isinstance(v, list):
+            return False
+    for st in obj.get("strategies") or []:
+        if not isinstance(st, dict):
+            return False
+        items = st.get("items")
+        if items is not None and not isinstance(items, list):
+            return False
+        for it in items or []:
+            if not isinstance(it, dict):
+                return False
+    for d in obj.get("directions") or []:
+        if not isinstance(d, dict):
+            return False
+    for r in obj.get("risks") or []:
+        if not isinstance(r, dict):
+            return False
+    return True
+
+
 def llm_outlook(date: str, views: dict, facts: dict, *, attempts: int = 2) -> dict:
     prompt = build_prompt(date, views, facts)
     sys_msg = (
@@ -164,6 +194,9 @@ def llm_outlook(date: str, views: dict, facts: dict, *, attempts: int = 2) -> di
             )
             obj = extract_json_object(content)
             obj = scrub(obj)
+            if not _valid_outlook(obj):
+                last = f"schema 校验失败: {type(obj).__name__}"
+                continue
             bad = hit_forbidden(obj)
             if bad:
                 last = f"命中禁止词 {bad}"
@@ -200,7 +233,7 @@ def generate(date: str, *, use_llm: bool = True) -> dict:
     out = None
     if cache.exists():
         cached = read_json(cache)
-        if cached and cached.get("date") == date:
+        if cached and cached.get("date") == date and _valid_outlook(cached):
             out = cached
 
     if out is None:

@@ -97,7 +97,12 @@ def build_sections(views: dict) -> dict:
     strategies = out.get("strategies") or []
     strat_parts = []
     for st in strategies:
-        items = "；".join(f"{it['label']}：{it['text']}" for it in st.get("items") or [])
+        if not isinstance(st, dict):
+            continue
+        items = "；".join(
+            f"{it['label']}：{it['text']}"
+            for it in (st.get("items") or []) if isinstance(it, dict)
+        )
         part = f"{st['title']}：{items}"
         if st.get("risk"):
             part += f"；风险：{st['risk']}"
@@ -111,6 +116,8 @@ def build_sections(views: dict) -> dict:
     risks = out.get("risks") or []
     risk_parts = []
     for r in risks:
+        if not isinstance(r, dict):
+            continue
         risk_parts.append(f"{r['title']}，{r.get('desc', '')}")
     risk_str = "；".join(risk_parts) or "—"
     closing = (
