@@ -293,7 +293,10 @@ def verify_and_report(date: str, out_dir: Path, video: Path, video_props: dict,
         "video_exists": video.exists(),
         "resolution_1920x1080": f"{vs.get('width')}x{vs.get('height')}" == "1920x1080",
         "fps_30": abs(actual_fps - 30) < 0.01,
-        "frame_count_match": int(vs.get("nb_frames") or 0) == total,
+        # -c:v copy 的 concat 在块边界（时间戳不连续）有固有帧丢失（每块 0–1 帧，
+        # 15 块最多 ~15 帧）。给 ±16 帧容差（≈0.53s）：覆盖固有丢失但不掩盖真实坏片
+        # （真坏片会差数百/上千帧）。时长由 duration_match 严格保证（±0.35s）。
+        "frame_count_match": abs(int(vs.get("nb_frames") or 0) - total) <= 16,
         "duration_match": abs(float(fmt.get("duration") or 0) - total / 30) < 0.35,
         "audio_present": bool(as_),
         "size_above_3mb": video.stat().st_size > 3 * 1024 * 1024,
