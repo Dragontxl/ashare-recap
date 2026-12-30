@@ -33,6 +33,16 @@ REVIEW_REF_WORDS = ["实盘对比", "实盘", "收盘", "复盘", "B中", "B的"
 MANDATORY_DEFS = [
     {"key": "us_stock", "label": "美股", "keywords": ["美股"]},
     {"key": "jp_kr", "label": "日韩股市", "keywords": ["日韩"]},
+    {"key": "commodity", "label": "商品（原油/黄金）", "keywords": ["原油", "黄金", "白银", "商品"]},
+    {"key": "geopolitics", "label": "地缘政治", "keywords": ["地缘"]},
+]
+
+# 新闻简述中禁止出现的评论/分析/投资建议措辞（只简述本内容，不加评论）
+COMMENTARY_WORDS = [
+    "对A股", "影响指数", "影响范围", "映射", "提振", "承压", "压制",
+    "利好", "利空", "资金", "情绪", "追高", "回调风险", "需谨慎",
+    "需留意", "值得关注", "可关注", "建议", "博弈", "动能", "观望",
+    "布局", "配置", "介入", "低吸", "高抛", "盘面", "节奏",
 ]
 
 SYSTEM_PROMPT = """你是A股盘前纪要复盘短视频的文稿策划。你会收到两份材料：
@@ -43,24 +53,26 @@ B.【当日复盘文件】：包含当日真实收盘数据、盘中表现和“
 1. opening.text 基于A中“一、大势与宏观”的“上一交易日（…”段概括核心意思，不要求逐字照念：必须保留“上一交易日（12月24日）”开头的日期与成交额、涨跌停家数、炸板率、连板高度、缩量修复阶段等关键信息；三大指数具体点位与涨跌幅等次要精确数字可概括为“三大指数收盘上涨/涨跌互现”等，不得逐点罗列；只概括该段本身，不要把当日（12月25日）MLF、监管稳市等其它段落内容写进 opening；不得编造任何数字或与原文无关的内容，不得引用B。
 2. 指数表述规则（贯穿 opening 与所有 sections 的 narration）：只有“上证指数”允许报具体点位（如“上证指数收报3583.72点”），而且不是必须，按语义需要才报；其它任何指数（深证成指、创业板指、道指、纳指、标普500、恒生、日经225、KOSPI 等）**一律不报具体点位**；描述涨跌一律优先使用方向词“大涨/上涨/微涨/持平/微跌/下跌/大跌”，只有需要特别强调某个涨幅时才读涨幅百分比（例如“金龙指数大涨2.03%”）。
 2b. 美股/日韩（国际市场）段：默认只报方向词（上涨/微涨/大涨/持平/下跌/微跌/大跌/高开高走/高开低走/高开震荡/低开高走/低开低走/低开震荡），不逐点念具体指数点位或涨跌幅百分比；仅当某个数据需要特别强调时才读（且最多保留 1 个，如“中国金龙指数大涨2.03%”）。
-3. sections 必须恰好 4 到 5 段，顺序固定为：
-   （1）先给 2 到 3 个与当日盘面强相关的 A股主题（例如芯片/算力、宏观流动性/政策、大消费、能源交通、黄金原油、昨日调整方向等），每个主题对应A中的一个原文段落；
-   （2）最后两段固定为“美股”和“日韩股市”，必须来自A中“四、国际市场与商品”里的美股段落和日韩股市段落，不可省略、不可合并、不可用B的内容替换。
+3. sections 顺序固定为：
+   （1）可选：0 到 3 个“盘前”新闻主题，只能从A的“二、重大产业与政策”里选**当日对盘面有影响**的新闻（依据B判断，把依据写进 why_selected），每个主题对应A中该新闻的原文段落；若当日没有对盘面有影响的重大产业政策新闻，则**省略**这一部分、不要硬凑；若存在，则**第一段**的 title 必须以“盘前”开头（如“盘前要闻”“盘前焦点”），确保“盘前”二字出现；
+   （2）必有：A中“四、国际市场与商品”的美股段落、日韩股市段落、原油/黄金商品段落，各一段；
+   （3）必有：A中“五、地缘政治风险”的地缘政治段落，一段。
+   不得解说“三、公司与个股”内容；不得省略、合并或替换上述必有段落；不得用B的内容替换。
 4. 每段字段要求：
    - part：A中对应的一级标题（如“四、国际市场与商品”），去掉“## ”；
    - title：不超过10个字的小标题，不含标点；
    - anchor：从该段核心原文行开头截取的连续 10—20 个字，必须与A原文逐字一致（不改字、不改标点、不加省略号）；
-   - narration：60—110 个汉字的口语化解说（风格必须符合规则6），只能使用A原文该主题内的信息；遵守规则2的指数表述要求；不得引用B中的收盘数字或实盘结果；不得编造任何数字、涨跌幅、因果；不得出现“建议买入/建议卖出/建议关注/建议加仓/建议减仓/推荐/回避/半仓/满仓/空仓/加仓/减仓/止盈/止损/建仓/抄底/买入/卖出/目标价”等投资建议或仓位措辞，需要表达倾向时用“可以留意、观察、关注”等中性表述；
-   - why_selected：一句话说明与B中哪条收盘数据或“实盘对比”相关（只写在这里，不要写进 narration）。
-5. closing：一句收束，25—45 个字，只能基于A原文，不含投资建议；风格必须口语化（见规则6）。
-6. 口语化要求（贯穿 opening、所有 narration 与 closing）：像跟股民朋友聊天那样说，不要写成研究报告或新闻稿。
+   - narration：40—90 个汉字，**只简述该条新闻本身内容**（谁/何时/何事/关键数字/涨跌方向），**严禁任何评论与分析**——不得出现“对A股/盘面、影响指数、影响范围、映射、提振、承压、利好、利空、资金、情绪、追高、回调风险、需谨慎、需留意、值得关注、建议、博弈、动能、观望、布局、配置、介入、低吸、高抛”等分析点评或投资建议措辞；不得照抄原文长句（要用自己的话简述）；不得引用B中的收盘数字或实盘结果；不得编造任何数字、涨跌幅、因果；
+   - why_selected：一句话说明与B中哪条收盘数据或“实盘对比”相关（只写在这里供校验，不要写进 narration，视频中不念出）。
+5. 不要输出 closing：解说完“四、国际市场与商品”和“五、地缘政治风险”的新闻简述后即结束，全片不加任何评论、收束、点评。
+6. 口语化要求（贯穿 opening 与所有 narration）：像跟股民朋友聊天那样说，但只陈述事实、不加观点。
    - 多用短句，一句尽量不超过 25 字，少用长定语与“的”字堆叠；
-   - 少用或不用书面连接词（然而、因此、同时、此外、与此同时、从而、进而、综上、鉴于），可用“不过、而且、你看、其实、说白了、另外、那、再说”等口语连接；
+   - 少用或不用书面连接词（然而、因此、同时、此外、与此同时、从而、进而、综上、鉴于），可用“不过、另外、那、再说”等口语连接；
    - 少用或不用公文化词汇（推升、提振、边际、筑底、映射、承压、压制、偏好、利好、预期、共性、支撑、情绪），尽量换成大白话；
-   - 可加“咱们、你注意、先看看、说说、说白了”等口语引导；语气词不要每段都加，全片建议只用 2—4 个，优先用在开场与收尾（用“哈”最自然，如“先看着哈”），其余段落直接收尾、不加语气词；尽量不用“呢”“哦”（显得书面、突兀）；
+   - 语气词全片建议只用 1—2 个，优先用在开场（用“哈”最自然），其余段落直接收尾、不加语气词；
    - 禁止“其一…其二…”“首先…其次…”“一方面…另一方面…”列点排比，禁止“是…的”判断句堆叠，禁止“这显示出/这表明”。
 7. 只输出一个 JSON 对象，不要 Markdown 代码块，不要任何解释。结构：
-{"opening":{"text":"…"},"sections":[{"part":"…","title":"…","anchor":"…","narration":"…","why_selected":"…"}],"closing":"…"}"""
+{"opening":{"text":"…"},"sections":[{"part":"…","title":"…","anchor":"…","narration":"…","why_selected":"…"}]}"""
 
 
 # ---------------------------------------------------------------------------
@@ -86,6 +98,9 @@ def analyze_panqian(text: str) -> dict:
     h1_line = 0
     subs: list[dict] = []
     cur_sub: dict | None = None
+    # H1 级段落块（如“五、地缘政治风险”，正文直接位于 H1 下、无编号子节）
+    h1_blocks: list[dict] = []
+    cur_h1: dict | None = None
     for idx, raw in enumerate(lines, start=1):
         line = raw.strip()
         m1 = h1_re.match(raw)
@@ -93,6 +108,8 @@ def analyze_panqian(text: str) -> dict:
             h1 = m1.group(1).strip()
             h1_line = idx
             cur_sub = None
+            cur_h1 = {"line": idx, "heading": h1, "lines": []}
+            h1_blocks.append(cur_h1)
             continue
         m2 = sub_re.match(raw)
         if m2:
@@ -113,6 +130,8 @@ def analyze_panqian(text: str) -> dict:
             continue
         if cur_sub is not None:
             cur_sub["lines"].append((idx, line))
+        if cur_h1 is not None:
+            cur_h1["lines"].append((idx, line))
         # other bold lines (e.g. **正面信息**) end the current numbered sub-section
         if re.match(r"^\*\*.+\*\*$", line) and not sub_re.match(raw):
             cur_sub = None
@@ -157,6 +176,36 @@ def analyze_panqian(text: str) -> dict:
                     }
                     break
             if found:
+                break
+        # 回退：匹配 H1 级标题（正文直接在 H1 下、无编号子节，如“五、地缘政治风险”）
+        if not found:
+            for hb in h1_blocks:
+                h_clean = strip_md_bold(hb["heading"])
+                if not any(kw in h_clean for kw in d["keywords"]):
+                    continue
+                content = [
+                    (ln, t)
+                    for ln, t in hb["lines"]
+                    if t.strip()
+                    and not sub_re.match(t)
+                    and not t.startswith("|")
+                    and not (t.startswith("**") and t.endswith("**"))
+                ]
+                if not content:
+                    continue
+                first_text = re.sub(r"^[-*]\s+", "", content[0][1]).strip()
+                found = {
+                    "key": d["key"],
+                    "label": d["label"],
+                    "heading": h_clean,
+                    "heading_line": hb["line"],
+                    "part": h_clean,
+                    "part_line": hb["line"],
+                    "content_line": content[0][0],
+                    "content_text": first_text,
+                    "all_text": "\n".join([hb["heading"]] + [t for _, t in hb["lines"]]),
+                    "lines": [ln for ln, _ in hb["lines"]] + [hb["line"]],
+                }
                 break
         if not found:
             raise RuntimeError(f"未在盘前纪要中找到必讲段落：{d['label']}")
@@ -403,18 +452,24 @@ def validate_output(obj: dict, panqian: str, review: str, info: dict) -> dict:
 
         # narration checks
         n_len = count_cn_chars(narration)
-        if n_len < 50 or n_len > 122:
+        if n_len < 30 or n_len > 95:
             errors.append(
-                f"sections[{i}]（{title or part}）narration 长度 {n_len} 字，不符合 60—110 字要求，请重写到范围内。"
+                f"sections[{i}]（{title or part}）narration 长度 {n_len} 字，不符合 40—90 字要求，请重写到范围内。"
             )
-        elif n_len < 60 or n_len > 110:
-            warnings.append(f"sections[{i}] narration 长度 {n_len} 字，略超出 60—110 字目标")
+        elif n_len < 40 or n_len > 90:
+            warnings.append(f"sections[{i}] narration 长度 {n_len} 字，略超出 40—90 字目标")
         if not narration:
             errors.append(f"sections[{i}] 缺少 narration")
         adv = check_advice(narration)
         if adv:
             errors.append(
                 f"sections[{i}]（{title or part}）narration 含有投资建议/仓位措辞 {adv}，请改成中性表述（可以留意/观察/关注）。"
+            )
+        cmt = [w for w in COMMENTARY_WORDS if w in narration]
+        if cmt:
+            errors.append(
+                f"sections[{i}]（{title or part}）narration 含评论/分析措辞 {cmt}，"
+                "只简述新闻本内容，不得出现影响/映射/提振/利好/利空/资金/情绪/建议等点评。"
             )
         bad_idx = check_index_points(narration)
         if bad_idx:
@@ -448,26 +503,16 @@ def validate_output(obj: dict, panqian: str, review: str, info: dict) -> dict:
                 f"缺少必讲段落“{m['label']}”：必须加入A中“{m['part']}”的{m['label']}段落，"
                 f"anchor 取自该段原文（如：{m['content_text'][:18]!r}…）。"
             )
-    if topic_count < 2:
-        errors.append(f"除美股、日韩股市外，A股相关主题只有 {topic_count} 个，需要 2—3 个。")
     if topic_count > 3:
-        errors.append(f"除美股、日韩股市外，A股相关主题有 {topic_count} 个，最多 3 个。")
+        errors.append(f"盘前新闻主题（“二、重大产业与政策”）有 {topic_count} 个，最多 3 个。")
+    # “盘前”二字必须出现（首个盘前新闻主题 title 以“盘前”开头；无主题时可在 opening 自然提及）
+    all_titles = [strip_md_bold(str(s.get("title", ""))) for s in sections if isinstance(s, dict)]
+    if not any("盘前" in t for t in all_titles) and "盘前" not in llm_opening:
+        errors.append("缺少“盘前”二字：请让首个盘前新闻主题的 title 以“盘前”开头（如“盘前要闻”）。")
 
     closing = str(obj.get("closing", "")).strip()
-    c_len = count_cn_chars(closing)
-    if not closing:
-        errors.append("缺少 closing 收尾句")
-    elif c_len < 18 or c_len > 70:
-        errors.append(f"closing 长度 {c_len} 字，不符合 25—45 字要求。")
-    adv_c = check_advice(closing)
-    if adv_c:
-        errors.append(f"closing 含投资建议/仓位措辞 {adv_c}，请改为中性收束。")
-    miss_c = check_numbers(closing, panqian)
-    if miss_c:
-        errors.append(f"closing 出现A原文没有的数字 {miss_c}。")
-    bad_c = check_index_points(closing)
-    if bad_c:
-        errors.append(f"closing 违反指数表述规则，报出非上证指数点位：{bad_c}，请改为涨跌方向表述。")
+    if closing:
+        errors.append("不要输出 closing：解说完国际市场与商品、地缘政治后即结束，不加收尾评论。")
 
     # order: topic sections first, then mandatory in defined order
     ordered = list(cleaned_sections)
@@ -499,7 +544,6 @@ def validate_output(obj: dict, panqian: str, review: str, info: dict) -> dict:
             "hlEnd": o_end,
         },
         "sections": ordered,
-        "closing": closing,
         "checks": {
             "opening_valid": opening_valid,
             "topic_count": topic_count,
@@ -552,9 +596,11 @@ def main() -> int:
         + "【当日复盘文件开始】\n"
         + review
         + "\n【当日复盘文件结束】\n\n"
-        + "请严格按系统规则输出 JSON：sections 共 4—5 段 = 2—3 个 A股相关主题 + 美股 + 日韩股市；"
+        + "请严格按系统规则输出 JSON：sections = 可选 0—3 个“盘前”新闻主题（仅取“二、重大产业与政策”中当日对盘面有影响的新闻，"
+        + "若无则省略）+ 必有 美股 + 日韩股市 + 商品（原油/黄金）+ 地缘政治；"
         + "opening.text 概括“上一交易日（…”整段核心意思（保留日期与成交额/涨跌停/炸板率/连板高度/缩量修复，"
-        + "三大指数次要点位可概括）；narration 每段 60—110 字、只用A原文信息、不含投资建议；全篇按规则6 口语化，像跟朋友聊天，不要报告/新闻腔。"
+        + "三大指数次要点位可概括）；narration 每段 40—90 字、只用A原文信息、只简述新闻本内容、不含任何评论与投资建议；"
+        + "不要输出 closing；全篇按规则6 口语化，像跟朋友聊天，只陈述事实不加观点，不要报告/新闻腔。"
     )
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -600,7 +646,8 @@ def main() -> int:
             "上面的 JSON 未通过校验，问题如下：\n"
             + "\n".join(f"{i + 1}. {e}" for i, e in enumerate(last_errors))
             + "\n\n请逐条修正后，重新输出完整的 JSON 对象（不要解释、不要 Markdown 代码块），"
-            "保持 sections 为 2—3 个 A股相关主题 + 美股 + 日韩股市，共 4—5 段。"
+            "sections = 可选 0—3 个“盘前”新闻主题（仅“二、重大产业与政策”中对盘面有影响的，无则省略）"
+            "+ 必有 美股 + 日韩股市 + 商品（原油/黄金）+ 地缘政治；不要输出 closing。"
         )
         messages.append({"role": "user", "content": feedback})
 
@@ -648,7 +695,6 @@ def main() -> int:
             f"[script]   段落{i} [{s['kind']}] {s['title']} | 行{s['line']} | anchor={s['anchor'][:24]} | {len(s['narration'])}字\n"
             f"           {s['narration']}\n           why: {s['why_selected']}"
         )
-    print(f"[script] 收尾：{final['closing']}")
     return 0
 
 

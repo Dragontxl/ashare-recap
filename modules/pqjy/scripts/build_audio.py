@@ -296,20 +296,21 @@ def main() -> int:
                 "hlEnd": sec.get("hlEnd"),
             }
         )
-    segments.append(
-        {
-            "index": len(segments),
-            "kind": "closing",
-            "chapter": "收尾",
-            "part": "",
-            "title": "收尾",
-            "narration": script["closing"],
-            "line": None,
-            "anchor": "",
-            "hlStart": None,
-            "hlEnd": None,
-        }
-    )
+    if script.get("closing"):
+        segments.append(
+            {
+                "index": len(segments),
+                "kind": "closing",
+                "chapter": "收尾",
+                "part": "",
+                "title": "收尾",
+                "narration": script["closing"],
+                "line": None,
+                "anchor": "",
+                "hlStart": None,
+                "hlEnd": None,
+            }
+        )
 
     manifest_path = d / "audio_manifest.json"
     old_manifest = read_json(manifest_path) if manifest_path.exists() else {}

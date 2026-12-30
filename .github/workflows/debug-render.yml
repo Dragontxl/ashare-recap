@@ -48,6 +48,10 @@ on:
         description: '复用此 run 的 prep-<date> artifact'
         required: false
         default: '52720448500'
+      regenerate:
+        description: '用当前分支代码重新生成 pqjy 并补丁 combined（true/false）'
+        required: false
+        default: 'false'
 
 concurrency:
   group: debug-render
@@ -64,12 +68,31 @@ jobs:
     outputs:
       matrix: ${{ steps.compute.outputs.matrix }}
       range: ${{ steps.compute.outputs.range }}
+    env:
+      PYTHONPATH: scripts
+      AGNES_API_KEY: ${{ secrets.AGNES_API_KEY }}
+      AGNES_BACKUP_API_KEY: ${{ secrets.AGNES_BACKUP_API_KEY }}
+      AGNES_BASE_URL: ${{ secrets.AGNES_BASE_URL }}
+      AGNES_MODEL: ${{ secrets.AGNES_MODEL }}
+      TTS_VOICE: ${{ secrets.TTS_VOICE }}
+      TTS_SPEED: ${{ secrets.TTS_SPEED }}
+      TTS_PITCH: ${{ secrets.TTS_PITCH }}
+      TTS_API_URL: ${{ secrets.TTS_API_URL }}
+      TTS_API_KEY: ${{ secrets.TTS_API_KEY }}
+      DOC_BASE_URL: ${{ secrets.DOC_BASE_URL }}
+      STOCK_LIST_URL: ${{ secrets.STOCK_LIST_URL }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+
+      - name: System deps (ffmpeg for voiceover)
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Python deps
+        run: pip install -r requirements.txt
 
       - name: Download prep assets
         uses: actions/download-artifact@v4
@@ -78,6 +101,12 @@ jobs:
           path: .
           run-id: ${{ inputs.prep_run }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Regenerate pqjy (debug branch code)
+        if: ${{ inputs.regenerate == 'true' }}
+        shell: bash
+        run: |
+          python -X utf8 scripts/regenerate_pqjy.py --date "${{ inputs.date }}"
 
       - name: Compute frames
         id: compute
