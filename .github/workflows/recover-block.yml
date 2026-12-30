@@ -103,13 +103,15 @@ jobs:
           echo "已清理块 ${PAD} 残留；现 out/${{ inputs.date }}/ 内容："
           ls -la "out/${{ inputs.date }}/" || true
 
-      # 只重渲染目标块（render.py 已带 20min 硬超时 + 进程组杀死 + 3 次重试）
+      # 只重渲染目标块（render.py 已带 45min 硬超时 + 进程组杀死 + 3 次重试 + 对半细分）。
+      # --remotion-concurrency 1：4 个子段 × 1 实例 = 4 Chrome 实例（4 核不超卖），
+      #   减少并发实例数，规避 8 实例超卖导致的慢渲染/挂死。
       - name: Render target block
         shell: bash
         run: |
           python -X utf8 scripts/render.py --date "${{ inputs.date }}" \
             --block-idx ${{ inputs.block }} --blocks ${{ env.RECAP_BLOCKS }} \
-            --workers 4 --remotion-concurrency 2
+            --workers 4 --remotion-concurrency 1
 
       # 合并全部 15 块 + 音频重编码 + 校验/抽帧
       - name: Concat + verify

@@ -36,9 +36,10 @@ from common import FPS, OUT_DIR, data_dir, normalize_date, now_iso, public_dir, 
 OUT_NAME = "a_share_recap.mp4"
 COMPOSITION = "RecapVideo"
 ENTRY = "src/index.ts"
-# 单段 remotion 渲染硬超时：正常 ~657 帧/段约 8–10min，挂死（如 block 10 卡最后一帧）
-# 时给 20min 仍不返回则视为挂死 → 杀进程组并重试，避免 70min 无输出被 run 取消。
-SEGMENT_TIMEOUT = 20 * 60
+# 单段 remotion 渲染硬超时：正常 ~657 帧/段约 8–10min；但慢 runner/重内容可能 20–45min
+# （如 block 10 的 lhbfp+桥4 段）。给 45min 让慢但持续推进的区间完成，真正的挂死
+# （>45min 无推进）才触发 → 杀进程组并对半细分重试，避免 70min 无输出被 run 取消。
+SEGMENT_TIMEOUT = 45 * 60
 # 对半细分下限：帧区间低于此仍失败则放弃（暴露精确坏帧区间，便于诊断/占位）。
 MIN_RANGE = 8
 
