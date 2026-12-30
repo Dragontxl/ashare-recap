@@ -220,7 +220,8 @@ jobs:
           retention-days: 2
 
   finish:
-    needs: render-blocks
+    # 需同时声明 prep（直接依赖），否则 needs.prep.outputs.date 为空（needs 上下文只含直接依赖）
+    needs: [render-blocks, prep]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
