@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import subprocess
 import threading
 import time
@@ -35,6 +36,9 @@ from common import FPS, OUT_DIR, data_dir, normalize_date, now_iso, public_dir, 
 OUT_NAME = "a_share_recap.mp4"
 COMPOSITION = "RecapVideo"
 ENTRY = "src/index.ts"
+# 单段 remotion 渲染硬超时：正常 ~657 帧/段约 8–10min，挂死（如 block 10 卡最后一帧）
+# 时给 20min 仍不返回则视为挂死 → 杀进程组并重试，避免 70min 无输出被 run 取消。
+SEGMENT_TIMEOUT = 20 * 60
 
 
 def ffprobe(path: Path) -> dict:
@@ -72,20 +76,45 @@ def render_segment(start: int, end: int, tag: str, props: Path, out_dir: Path,
         cmd += ["--browser-executable", browser]
     dur = frames / FPS
     last_err = ""
-    for attempt in range(1, 4):  # 3 次尝试（Chrome 启动超时等间歇性故障）
-        res = subprocess.run(cmd, cwd=str(props.parent.parent.parent.parent))
-        if res.returncode == 0:
+    for attempt in range(1, 4):  # 3 次尝试（Chrome 启动超时 / remotion 挂死等间歇性故障）
+        try:
+            proc = subprocess.Popen(cmd, cwd=str(props.parent.parent.parent.parent),
+                                    start_new_session=True)
+            proc.communicate(timeout=SEGMENT_TIMEOUT)
+            rc = proc.returncode
+        except subprocess.TimeoutExpired:
+            # remotion 挂死（卡某一帧不返回）：杀整个进程组，清理产物后重试
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+            try:
+                proc.wait(timeout=30)
+            except Exception:
+                pass
+            last_err = f"{tag} remotion render 超时（>{SEGMENT_TIMEOUT}s），已杀进程组"
+            raw.unlink(missing_ok=True)
+            ok.unlink(missing_ok=True)
+            if attempt < 3:
+                print(f"[render] {tag} 第{attempt}次失败，{5 * attempt}s 后重试: {last_err}", flush=True)
+                time.sleep(5 * attempt)
+            continue
+        if rc == 0:
             res = subprocess.run(
                 ["ffmpeg", "-y", "-i", str(raw), "-c:v", "copy", "-c:a", "aac",
                  "-ar", "48000", "-ac", "2", "-b:a", "128k", "-t", f"{dur:.6f}", str(ok)],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=300,
             )
             if res.returncode == 0:
                 raw.unlink(missing_ok=True)
                 break
             last_err = f"{tag} 音频对齐失败: {res.stderr[:300]}"
         else:
-            last_err = f"{tag} remotion render 失败（rc={res.returncode}）"
+            last_err = f"{tag} remotion render 失败（rc={rc}）"
         # 清理失败产物，退避后重试
         raw.unlink(missing_ok=True)
         ok.unlink(missing_ok=True)
