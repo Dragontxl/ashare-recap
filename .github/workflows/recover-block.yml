@@ -81,11 +81,13 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # 复用恢复来源 run 的全部块产物（含残缺的目标块，下一步清掉）
+      # merge-multiple:true 让 pattern 匹配的多 artifact 合并进 out/<date>/（否则各自进子目录）
       - name: Download all blocks
         uses: actions/download-artifact@v4
         with:
           pattern: block-${{ inputs.date }}-*
           path: .
+          merge-multiple: true
           run-id: ${{ inputs.resume_from_run }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
