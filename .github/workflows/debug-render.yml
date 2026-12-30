@@ -68,6 +68,8 @@ jobs:
     outputs:
       matrix: ${{ steps.compute.outputs.matrix }}
       range: ${{ steps.compute.outputs.range }}
+      clip_matrix: ${{ steps.compute.outputs.clip_matrix }}
+      clip_n: ${{ steps.compute.outputs.clip_n }}
     env:
       PYTHONPATH: scripts
       AGNES_API_KEY: ${{ secrets.AGNES_API_KEY }}
@@ -113,7 +115,7 @@ jobs:
         shell: bash
         run: |
           python -X utf8 - "${{ inputs.date }}" "${{ inputs.module }}" "${{ inputs.frac }}" "${{ inputs.offset }}" "${{ inputs.clip_frames }}" <<'PY'
-          import json, os, sys
+          import json, math, os, sys
           from pathlib import Path
           date = sys.argv[1]; module = sys.argv[2]
           frac = sys.argv[3]; offset = int(sys.argv[4]); clip = int(sys.argv[5])
@@ -132,12 +134,21 @@ jobs:
                     for p in (int(x) for x in frac.split(',') if x.strip() != '')]
           a = start + offset; b = min(a + clip, end)
           matrix = json.dumps({"include": [{"frame": f} for f in frames]}, ensure_ascii=False)
+          # 15 路分块并行渲染 clip（参照正式流水线 render-blocks）
+          N = 15
+          chunk = math.ceil((b - a) / N)
+          clip_blocks = [{"block": i, "start": a + i * chunk, "end": min(a + (i + 1) * chunk, b)}
+                         for i in range(N) if a + i * chunk < b]
+          clip_matrix = json.dumps({"include": clip_blocks}, ensure_ascii=False)
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as o:
               o.write(f'matrix={matrix}\n')
               o.write(f'range={a},{b}\n')
+              o.write(f'clip_matrix={clip_matrix}\n')
+              o.write(f'clip_n={len(clip_blocks)}\n')
           print(f'module {module} frames [{start},{end}) len {length}')
           print('stills:', frames)
           print('clip range:', a, b)
+          print('clip blocks:', [(x['block'], x['start'], x['end']) for x in clip_blocks])
           PY
 
       - name: Inject opening metrics
@@ -216,6 +227,9 @@ jobs:
     needs: prep
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.prep.outputs.clip_matrix) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -249,13 +263,65 @@ jobs:
           name: prep-${{ inputs.date }}
           path: .
 
-      - name: Render clip
+      - name: Render clip block
+        shell: bash
+        run: |
+          python -X utf8 scripts/render.py --date "${{ inputs.date }}" \
+            --frame-start ${{ matrix.start }} --frame-end ${{ matrix.end }} \
+            --debug-tag block_${{ matrix.block }} \
+            --workers 4 --remotion-concurrency 2 --scale ${{ inputs.scale }}
+
+      - name: Upload clip block
+        uses: actions/upload-artifact@v4
+        with:
+          name: clipblock-${{ inputs.module }}-${{ matrix.block }}
+          path: out/${{ inputs.date }}/block_${{ matrix.block }}.mp4
+          if-no-files-found: error
+          retention-days: 3
+
+  clip-concat:
+    if: ${{ inputs.kind == 'clip' || inputs.kind == 'both' }}
+    needs: clip
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: System deps
+        run: sudo apt-get install -y ffmpeg
+
+      - name: Download prep assets
+        uses: actions/download-artifact@v4
+        with:
+          name: prep-${{ inputs.date }}
+          path: .
+
+      - name: Download clip blocks
+        uses: actions/download-artifact@v4
+        with:
+          pattern: clipblock-${{ inputs.module }}-*
+          path: out/${{ inputs.date }}
+          merge-multiple: true
+
+      - name: Concat clip blocks
         shell: bash
         run: |
           IFS=, read A B <<< "${{ needs.prep.outputs.range }}"
-          python -X utf8 scripts/render.py --date "${{ inputs.date }}" \
-            --frame-start "$A" --frame-end "$B" --debug-tag debug_clip \
-            --workers 4 --remotion-concurrency 2 --scale ${{ inputs.scale }}
+          python -X utf8 - "${{ needs.prep.outputs.clip_n }}" "$A" "$B" <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          import render
+          n = int(sys.argv[1]); a = int(sys.argv[2]); b = int(sys.argv[3])
+          date = "${{ inputs.date }}"
+          out_dir = Path(f'out/{date}')
+          render.concat_segments([f'block_{i}' for i in range(n)], out_dir,
+                                 out_dir / 'debug_clip.mp4', b - a)
+          PY
 
       - name: Upload clip
         uses: actions/upload-artifact@v4
