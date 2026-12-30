@@ -59,7 +59,8 @@ concurrency:
 
 env:
   PYTHONPATH: scripts
-  CHROME_BIN: /usr/bin/google-chrome-stable
+  # 不用系统 Chrome：渲染用 Remotion 自带的 chrome-headless-shell（node_modules/.remotion，
+  # 由 setup-env 下载一次并缓存），避免每块独立 apt 下载 google-chrome-stable 卡住。
 
 jobs:
   prep:
@@ -187,8 +188,7 @@ jobs:
       - name: System deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg google-chrome-stable fonts-noto-cjk || sudo apt-get install -y ffmpeg chromium-browser fonts-noto-cjk
-          if [ ! -f /usr/bin/google-chrome-stable ]; then sudo ln -sf /usr/bin/chromium-browser /usr/bin/google-chrome-stable; fi
+          sudo apt-get install -y ffmpeg fonts-noto-cjk
           fc-cache -f
 
       - name: Python deps
@@ -230,8 +230,7 @@ jobs:
       - name: System deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg google-chrome-stable fonts-noto-cjk || sudo apt-get install -y ffmpeg chromium-browser fonts-noto-cjk
-          if [ ! -f /usr/bin/google-chrome-stable ]; then sudo ln -sf /usr/bin/chromium-browser /usr/bin/google-chrome-stable; fi
+          sudo apt-get install -y ffmpeg fonts-noto-cjk
           fc-cache -f
 
       - name: Python deps
@@ -293,8 +292,7 @@ jobs:
       - name: System deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg google-chrome-stable fonts-noto-cjk || sudo apt-get install -y ffmpeg chromium-browser fonts-noto-cjk
-          if [ ! -f /usr/bin/google-chrome-stable ]; then sudo ln -sf /usr/bin/chromium-browser /usr/bin/google-chrome-stable; fi
+          sudo apt-get install -y ffmpeg fonts-noto-cjk
           fc-cache -f
 
       - name: Python deps

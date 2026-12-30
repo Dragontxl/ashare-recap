@@ -178,8 +178,7 @@ jobs:
       - name: System deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg google-chrome-stable fonts-noto-cjk || sudo apt-get install -y ffmpeg chromium-browser fonts-noto-cjk
-          if [ ! -f /usr/bin/google-chrome-stable ]; then sudo ln -sf /usr/bin/chromium-browser /usr/bin/google-chrome-stable; fi
+          sudo apt-get install -y ffmpeg fonts-noto-cjk
           fc-cache -f
 
       - name: Python deps
@@ -209,7 +208,6 @@ jobs:
         block: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     env:
       PYTHONPATH: scripts
-      CHROME_BIN: /usr/bin/google-chrome-stable
     steps:
       - uses: actions/checkout@v4
 
@@ -224,8 +222,7 @@ jobs:
       - name: System deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg google-chrome-stable fonts-noto-cjk || sudo apt-get install -y ffmpeg chromium-browser fonts-noto-cjk
-          if [ ! -f /usr/bin/google-chrome-stable ]; then sudo ln -sf /usr/bin/chromium-browser /usr/bin/google-chrome-stable; fi
+          sudo apt-get install -y ffmpeg fonts-noto-cjk
           fc-cache -f
 
       - name: Python deps
