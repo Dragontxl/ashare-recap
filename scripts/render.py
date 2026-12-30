@@ -54,6 +54,18 @@ def ffprobe(path: Path) -> dict:
     return json.loads(res.stdout)
 
 
+def valid_segment(path: Path, frames: int) -> bool:
+    """子段是否可作为增量复用：存在、非空、时长≈frames/FPS（ffprobe 校验）。"""
+    if not path.exists() or path.stat().st_size < 1024:
+        return False
+    try:
+        info = ffprobe(path)
+        dur = float(info.get("format", {}).get("duration", 0))
+        return abs(dur - frames / FPS) < 0.75
+    except Exception:
+        return False
+
+
 def extract_still(frame: int, out_png: Path, video: Path) -> None:
     t = frame / FPS
     subprocess.run(["ffmpeg", "-y", "-ss", f"{t:.6f}", "-i", str(video),
@@ -226,13 +238,21 @@ def render_block(idx: int, n: int, total: int, props: Path, out_dir: Path,
     subs = split_range(a, b, workers)
     lock = threading.Lock()
     cmd_log = []
-    with ThreadPoolExecutor(max_workers=len(subs)) as pool:
-        futs = {pool.submit(render_segment, sa, sb, f"sub_{k:02d}", props, out_dir,
-                            remotion_concurrency, cmd_log, lock, browser): (sa, sb)
-                for k, (sa, sb) in enumerate(subs)}
-        for fut in as_completed(futs):
-            fut.result()  # 失败即抛出
     tags = [f"sub_{k:02d}" for k in range(len(subs))]
+    missing = []
+    for k, (sa, sb) in enumerate(subs):
+        tag = f"sub_{k:02d}"
+        if valid_segment(out_dir / f"{tag}.mp4", sb - sa):
+            print(f"[render] {tag} 复用已合成子段 [{sa},{sb})={sb - sa}帧（增量）", flush=True)
+        else:
+            missing.append((sa, sb, tag))
+    if missing:
+        with ThreadPoolExecutor(max_workers=len(subs)) as pool:
+            futs = {pool.submit(render_segment, sa, sb, tag, props, out_dir,
+                                remotion_concurrency, cmd_log, lock, browser): (sa, sb)
+                    for sa, sb, tag in missing}
+            for fut in as_completed(futs):
+                fut.result()  # 失败即抛出
     block_video = out_dir / f"block_{idx:02d}.mp4"
     concat_segments(tags, out_dir, block_video, b - a, reencode_audio=True)
     for t in tags:

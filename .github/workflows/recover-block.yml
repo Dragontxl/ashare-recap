@@ -89,7 +89,7 @@ jobs:
           run-id: ${{ inputs.resume_from_run }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # 清掉残缺的目标块与所有子段产物，避免干扰重渲染
+      # 清掉残缺的目标块与部分 raw/临时产物；保留已合成的 sub_*.mp4 供增量复用
       - name: Clean stale target block
         shell: bash
         run: |
@@ -97,10 +97,11 @@ jobs:
           PAD=$(printf "%02d" "$BLOCK")
           rm -f "out/${{ inputs.date }}/block_${PAD}.mp4" \
                 "out/${{ inputs.date }}/block_${PAD}_report.json" \
-                out/${{ inputs.date }}/sub_*.mp4 \
                 out/${{ inputs.date }}/sub_*_raw.mp4 \
                 out/${{ inputs.date }}/concat.txt
-          echo "已清理块 ${PAD} 残留；现 out/${{ inputs.date }}/ 内容："
+          echo "已清块 ${PAD} 目标残留；保留的 sub_*.mp4（增量复用）："
+          ls -la out/${{ inputs.date }}/sub_*.mp4 2>/dev/null || echo "  无（全部需重渲）"
+          echo "现 out/${{ inputs.date }}/ 内容："
           ls -la "out/${{ inputs.date }}/" || true
 
       # 只重渲染目标块（render.py 已带 45min 硬超时 + 进程组杀死 + 3 次重试 + 对半细分）。
