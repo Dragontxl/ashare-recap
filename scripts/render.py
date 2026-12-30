@@ -70,18 +70,30 @@ def render_segment(start: int, end: int, tag: str, props: Path, out_dir: Path,
            "--concurrency", str(remotion_concurrency), "--codec", "h264", "--crf", "18"]
     if browser:
         cmd += ["--browser-executable", browser]
-    res = subprocess.run(cmd, cwd=str(props.parent.parent.parent.parent))
-    if res.returncode != 0:
-        raise RuntimeError(f"{tag} remotion render 失败（rc={res.returncode}）")
     dur = frames / FPS
-    res = subprocess.run(
-        ["ffmpeg", "-y", "-i", str(raw), "-c:v", "copy", "-c:a", "aac",
-         "-ar", "48000", "-ac", "2", "-b:a", "128k", "-t", f"{dur:.6f}", str(ok)],
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-    )
-    if res.returncode != 0:
-        raise RuntimeError(f"{tag} 音频对齐失败: {res.stderr[:300]}")
-    raw.unlink(missing_ok=True)
+    last_err = ""
+    for attempt in range(1, 4):  # 3 次尝试（Chrome 启动超时等间歇性故障）
+        res = subprocess.run(cmd, cwd=str(props.parent.parent.parent.parent))
+        if res.returncode == 0:
+            res = subprocess.run(
+                ["ffmpeg", "-y", "-i", str(raw), "-c:v", "copy", "-c:a", "aac",
+                 "-ar", "48000", "-ac", "2", "-b:a", "128k", "-t", f"{dur:.6f}", str(ok)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            if res.returncode == 0:
+                raw.unlink(missing_ok=True)
+                break
+            last_err = f"{tag} 音频对齐失败: {res.stderr[:300]}"
+        else:
+            last_err = f"{tag} remotion render 失败（rc={res.returncode}）"
+        # 清理失败产物，退避后重试
+        raw.unlink(missing_ok=True)
+        ok.unlink(missing_ok=True)
+        if attempt < 3:
+            print(f"[render] {tag} 第{attempt}次失败，{5 * attempt}s 后重试: {last_err}", flush=True)
+            time.sleep(5 * attempt)
+    else:
+        raise RuntimeError(last_err)
     dur_sec = time.time() - start_t
     with lock:
         cmd_log.append({"tag": tag, "cmd": " ".join(cmd)})
