@@ -136,7 +136,7 @@ jobs:
   render-blocks:
     needs: prep
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:

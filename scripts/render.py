@@ -39,6 +39,8 @@ ENTRY = "src/index.ts"
 # 单段 remotion 渲染硬超时：正常 ~657 帧/段约 8–10min，挂死（如 block 10 卡最后一帧）
 # 时给 20min 仍不返回则视为挂死 → 杀进程组并重试，避免 70min 无输出被 run 取消。
 SEGMENT_TIMEOUT = 20 * 60
+# 对半细分下限：帧区间低于此仍失败则放弃（暴露精确坏帧区间，便于诊断/占位）。
+MIN_RANGE = 8
 
 
 def ffprobe(path: Path) -> dict:
@@ -58,74 +60,101 @@ def extract_still(frame: int, out_png: Path, video: Path) -> None:
                    capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
-def render_segment(start: int, end: int, tag: str, props: Path, out_dir: Path,
-                   remotion_concurrency: int, cmd_log: list, lock: threading.Lock,
-                   browser: str | None = None) -> dict:
-    """渲染一个帧区间 [start, end) 为独立 mp4（视频 copy + 音频 aac 重编码对齐）。
+def _render_attempt(start: int, end: int, tag: str, props: Path, out_dir: Path,
+                    remotion_concurrency: int, browser: str | None) -> None:
+    """单次渲染 [start,end) → {tag}.mp4（视频 copy + 音频 aac 重编码对齐）。
 
+    成功返回 None；失败清理产物并抛 RuntimeError（超时杀进程组）。
     每个区间是独立 remotion 渲染（首帧为关键帧），音频以 -t dur 对齐避免 AAC padding 漂移。
     """
     frames = end - start
     raw = out_dir / f"{tag}_raw.mp4"
     ok = out_dir / f"{tag}.mp4"
-    start_t = time.time()
     cmd = ["npx", "remotion", "render", ENTRY, COMPOSITION, str(raw),
            f"--frames={start}-{end - 1}", f"--props={props}",
            "--concurrency", str(remotion_concurrency), "--codec", "h264", "--crf", "18"]
     if browser:
         cmd += ["--browser-executable", browser]
     dur = frames / FPS
+    try:
+        proc = subprocess.Popen(cmd, cwd=str(props.parent.parent.parent.parent),
+                                start_new_session=True)
+        proc.communicate(timeout=SEGMENT_TIMEOUT)
+        rc = proc.returncode
+    except subprocess.TimeoutExpired:
+        # remotion 挂死（卡某一帧不返回）：杀整个进程组
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        try:
+            proc.wait(timeout=30)
+        except Exception:
+            pass
+        raw.unlink(missing_ok=True)
+        ok.unlink(missing_ok=True)
+        raise RuntimeError(f"{tag} remotion render 超时（>{SEGMENT_TIMEOUT}s），已杀进程组")
+    if rc != 0:
+        raw.unlink(missing_ok=True)
+        ok.unlink(missing_ok=True)
+        raise RuntimeError(f"{tag} remotion render 失败（rc={rc}）")
+    res = subprocess.run(
+        ["ffmpeg", "-y", "-i", str(raw), "-c:v", "copy", "-c:a", "aac",
+         "-ar", "48000", "-ac", "2", "-b:a", "128k", "-t", f"{dur:.6f}", str(ok)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=300,
+    )
+    if res.returncode != 0:
+        raw.unlink(missing_ok=True)
+        ok.unlink(missing_ok=True)
+        raise RuntimeError(f"{tag} 音频对齐失败: {res.stderr[:300]}")
+    raw.unlink(missing_ok=True)
+
+
+def render_segment(start: int, end: int, tag: str, props: Path, out_dir: Path,
+                   remotion_concurrency: int, cmd_log: list, lock: threading.Lock,
+                   browser: str | None = None) -> dict:
+    """渲染 [start,end) 为独立 mp4；3 次尝试全失败后对半细分递归（新 Chrome 会话），保证推进。
+
+    对半细分降低单次渲染帧数与资源占用：挂死/过慢区间用新会话重试，正常区间独立成片，
+    最后 concat（视频 copy + 音频重编码）回 {tag}.mp4，规避单点挂死拖垮整块。
+    """
+    frames = end - start
+    start_t = time.time()
     last_err = ""
     for attempt in range(1, 4):  # 3 次尝试（Chrome 启动超时 / remotion 挂死等间歇性故障）
         try:
-            proc = subprocess.Popen(cmd, cwd=str(props.parent.parent.parent.parent),
-                                    start_new_session=True)
-            proc.communicate(timeout=SEGMENT_TIMEOUT)
-            rc = proc.returncode
-        except subprocess.TimeoutExpired:
-            # remotion 挂死（卡某一帧不返回）：杀整个进程组，清理产物后重试
-            try:
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            except Exception:
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
-            try:
-                proc.wait(timeout=30)
-            except Exception:
-                pass
-            last_err = f"{tag} remotion render 超时（>{SEGMENT_TIMEOUT}s），已杀进程组"
-            raw.unlink(missing_ok=True)
-            ok.unlink(missing_ok=True)
+            _render_attempt(start, end, tag, props, out_dir, remotion_concurrency, browser)
+            break
+        except RuntimeError as e:
+            last_err = str(e)
+            (out_dir / f"{tag}.mp4").unlink(missing_ok=True)
             if attempt < 3:
                 print(f"[render] {tag} 第{attempt}次失败，{5 * attempt}s 后重试: {last_err}", flush=True)
                 time.sleep(5 * attempt)
-            continue
-        if rc == 0:
-            res = subprocess.run(
-                ["ffmpeg", "-y", "-i", str(raw), "-c:v", "copy", "-c:a", "aac",
-                 "-ar", "48000", "-ac", "2", "-b:a", "128k", "-t", f"{dur:.6f}", str(ok)],
-                capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=300,
-            )
-            if res.returncode == 0:
-                raw.unlink(missing_ok=True)
-                break
-            last_err = f"{tag} 音频对齐失败: {res.stderr[:300]}"
-        else:
-            last_err = f"{tag} remotion render 失败（rc={rc}）"
-        # 清理失败产物，退避后重试
-        raw.unlink(missing_ok=True)
-        ok.unlink(missing_ok=True)
-        if attempt < 3:
-            print(f"[render] {tag} 第{attempt}次失败，{5 * attempt}s 后重试: {last_err}", flush=True)
-            time.sleep(5 * attempt)
     else:
-        raise RuntimeError(last_err)
+        # 3 次全失败：对半细分（新 Chrome 会话），继续推进而非放弃整段
+        if frames > MIN_RANGE:
+            mid = (start + end) // 2
+            lt, rt = f"{tag}_l", f"{tag}_r"
+            print(f"[render] {tag} 细分 [{start},{end})={frames}帧 → "
+                  f"[{start},{mid})+[{mid},{end})（{last_err}）", flush=True)
+            render_segment(start, mid, lt, props, out_dir, remotion_concurrency,
+                           cmd_log, lock, browser)
+            render_segment(mid, end, rt, props, out_dir, remotion_concurrency,
+                           cmd_log, lock, browser)
+            concat_segments([lt, rt], out_dir, out_dir / f"{tag}.mp4", frames, reencode_audio=True)
+            for t in (lt, rt):
+                (out_dir / f"{t}.mp4").unlink(missing_ok=True)
+            print(f"[render] {tag} 细分合并完成 [{start},{end})={frames}帧", flush=True)
+        else:
+            raise RuntimeError(f"{tag} 渲染失败（细分到 {frames} 帧仍失败）: {last_err}")
     dur_sec = time.time() - start_t
     with lock:
-        cmd_log.append({"tag": tag, "cmd": " ".join(cmd)})
+        cmd_log.append({"tag": tag, "cmd": f"frames {start}-{end}"})
     return {"tag": tag, "frames": [start, end], "durationSec": round(dur_sec, 3)}
 
 

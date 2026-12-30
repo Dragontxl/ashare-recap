@@ -35,8 +35,8 @@ env:
 jobs:
   recover:
     runs-on: ubuntu-latest
-    # 单块渲染 30–42min，留足超时重试（每次挂死 +20min，3 次）
-    timeout-minutes: 110
+    # 单块渲染 30–42min + 对半细分/重试余量（挂死区间用新会话重试）
+    timeout-minutes: 180
     env:
       PYTHONPATH: scripts
       CHROME_BIN: /usr/bin/google-chrome-stable
