@@ -167,9 +167,50 @@ jobs:
           if-no-files-found: error
           retention-days: 2
 
+  # 一次性安装环境（含 Remotion Chromium 浏览器下载），用 actions/cache 缓存 node_modules。
+  # stills/clip 各块 needs: setup-env 后 restore 缓存 → 跳过 npm ci 与浏览器下载，
+  # 避免每块独立下载"前置模型"时偶尔卡很久。
+  setup-env:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: System deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg google-chrome-stable fonts-noto-cjk || sudo apt-get install -y ffmpeg chromium-browser fonts-noto-cjk
+          if [ ! -f /usr/bin/google-chrome-stable ]; then sudo ln -sf /usr/bin/chromium-browser /usr/bin/google-chrome-stable; fi
+          fc-cache -f
+
+      - name: Python deps
+        run: pip install -r requirements.txt
+
+      - name: Cache node_modules
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Node deps
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: npm ci
+
+      - name: Ensure Remotion browser
+        run: npx remotion browser ensure
+
   stills:
     if: ${{ inputs.kind == 'stills' || inputs.kind == 'both' }}
-    needs: prep
+    needs: [prep, setup-env]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -196,7 +237,15 @@ jobs:
       - name: Python deps
         run: pip install -r requirements.txt
 
+      - name: Restore node_modules cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
       - name: Node deps
+        if: steps.cache.outputs.cache-hit != 'true'
         run: npm ci
 
       - name: Ensure Remotion browser
@@ -224,7 +273,7 @@ jobs:
 
   clip:
     if: ${{ inputs.kind == 'clip' || inputs.kind == 'both' }}
-    needs: prep
+    needs: [prep, setup-env]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -251,7 +300,15 @@ jobs:
       - name: Python deps
         run: pip install -r requirements.txt
 
+      - name: Restore node_modules cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
       - name: Node deps
+        if: steps.cache.outputs.cache-hit != 'true'
         run: npm ci
 
       - name: Ensure Remotion browser
