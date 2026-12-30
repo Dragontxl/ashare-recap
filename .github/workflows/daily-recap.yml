@@ -29,9 +29,9 @@ concurrency:
   group: daily-recap
   cancel-in-progress: false
 
-# 分块总数（20 块 ≈ 2003 帧/块；Free 20 并发 job 上限 → 恰好一波跑完）
+# 分块总数（15 块 ≈ 2670 帧/块；该账户实际并发上限 ≈15 → 恰好一波跑完）
 env:
-  RECAP_BLOCKS: 20
+  RECAP_BLOCKS: 15
 
 jobs:
   prep:
@@ -140,7 +140,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        block: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+        block: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     env:
       PYTHONPATH: scripts
       CHROME_BIN: /usr/bin/google-chrome-stable
