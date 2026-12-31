@@ -87,34 +87,30 @@ function DabanStats({ stats }: { stats: Record<string, string> }): React.JSX.Ele
   if (!has) {
     return <div className="stats-empty">统计数据暂无</div>;
   }
+  // 单列渲染：每项独占一行（colSpan=2），字号可放到能容纳的最大值。
+  // 保持 STATS_PAIRS 顺序（左列项在前、右列项紧随），与源软件视觉延续。
   const rows: React.JSX.Element[] = [];
   STATS_PAIRS.forEach(([leftKey, rightKey]) => {
-    const hasLeft = stats[leftKey] !== undefined;
-    const hasRight = rightKey !== null && stats[rightKey] !== undefined;
-    if (!hasLeft && !hasRight) return;
-    if (rightKey === null) {
+    if (stats[leftKey] !== undefined) {
       rows.push(
         <tr key={leftKey}>
-          <td className="stats-td stats-td-left stats-td-full" colSpan={2} data-stats-key={leftKey}>
+          <td className="stats-td stats-td-full" colSpan={2} data-stats-key={leftKey}>
             <span className="stats-label">{leftKey}</span>
             {renderStatsValue(stats[leftKey] ?? '')}
           </td>
         </tr>
       );
-      return;
     }
-    rows.push(
-      <tr key={leftKey + '|' + rightKey}>
-        <td className="stats-td stats-td-left" data-stats-key={leftKey}>
-          <span className="stats-label">{leftKey}</span>
-          {renderStatsValue(stats[leftKey] ?? '')}
-        </td>
-        <td className="stats-td stats-td-right" data-stats-key={rightKey}>
-          <span className="stats-label">{rightKey}</span>
-          {renderStatsValue(stats[rightKey ?? ''] ?? '')}
-        </td>
-      </tr>
-    );
+    if (rightKey !== null && stats[rightKey] !== undefined) {
+      rows.push(
+        <tr key={rightKey}>
+          <td className="stats-td stats-td-full" colSpan={2} data-stats-key={rightKey}>
+            <span className="stats-label">{rightKey}</span>
+            {renderStatsValue(stats[rightKey] ?? '')}
+          </td>
+        </tr>
+      );
+    }
   });
   return (
     <table className="stats-table" cellSpacing="0" cellPadding="3">
@@ -271,6 +267,7 @@ function DabanSubList({
               (i === 0 ? ' number-header' : '') +
               (i === 1 ? ' code-header' : '') +
               (i === 2 ? ' name-header' : '') +
+              (i === 3 ? ' time-header' : '') +
               (i === 4 ? ' reason-header' : '') +
               (i === 5 ? ' attr-header' : '')
             }

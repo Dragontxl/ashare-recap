@@ -195,6 +195,18 @@ def strip_tone_words(text: str) -> str:
     return out
 
 
+# 开场措辞确定性替换（用户指定）：「咱们先看今天竞价」→「咱们来看今天竞价」。
+OPENING_PHRASE_OLD = "咱们先看今天竞价"
+OPENING_PHRASE_NEW = "咱们来看今天竞价"
+
+
+def _replace_opening_phrase(text: str) -> str:
+    """把 opening 解说文本中的指定措辞替换为用户要求的版本（LLM 偶发生成旧措辞时兜底）。"""
+    if not text:
+        return text
+    return text.replace(OPENING_PHRASE_OLD, OPENING_PHRASE_NEW)
+
+
 def digits_in(s: str) -> list[str]:
     return re.findall(r"\d+(?:\.\d+)?", s.replace(",", "").replace("，", ""))
 
@@ -492,6 +504,24 @@ def main() -> int:
     if stripped:
         print("[script] 已删除语气词：", flush=True)
         for line in stripped:
+            print(f"    {line}", flush=True)
+    # 确定性替换开场措辞（用户指定）：「咱们先看今天竞价」→「咱们来看今天竞价」。
+    # opening.text 与 opening 段 text 都可能出现（二者同源），都替换保证落盘一致。
+    replaced_opening: list[str] = []
+    _op = final.get("opening")
+    if isinstance(_op, dict) and _op.get("text"):
+        n = _replace_opening_phrase(_op["text"])
+        if n != _op["text"]:
+            replaced_opening.append(f"opening.text: {_op['text'][:30]} -> {n[:30]}")
+            _op["text"] = n
+    for s in final.get("segments", []):
+        if isinstance(s, dict) and s.get("kind") == "opening" and s.get("text"):
+            n = _replace_opening_phrase(s["text"])
+            if n != s["text"]:
+                s["text"] = n
+    if replaced_opening:
+        print("[script] 开场措辞替换：", flush=True)
+        for line in replaced_opening:
             print(f"    {line}", flush=True)
     final["llm"] = {
         "model": cfg("AGNES_MODEL", "agnes-3.0-flash"),

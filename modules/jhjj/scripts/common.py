@@ -633,22 +633,40 @@ def _fmt_auction_money(v) -> str:
 
 
 def _auction_rows(variants: dict) -> list[dict]:
-    """把实时面板 seal_top 等榜单映射为展示行（与源前端字段一致）。"""
+    """把实时面板 seal_top 等榜单映射为展示行（与源前端字段一致）。
+
+    源 auction JSON 的每个 item 含 ``slots`` 字典（如 ``{"0915": {"seal_amount": ...},
+    "0920": ..., "0925": ...}``），9:15/9:20/9:25 封单取 ``slots[<HHMM>]["seal_amount"]``。
+    早期代码误读顶层 ``slot0915/slot0920/slot0925``（不存在）导致恒为 None → 显示 ``--``。
+    竞价成交额（amount 列）取 ``open_amount``（9:25 撮合成交额），缺失时回退
+    ``matched_amount_est`` / ``slots["0925"]["amount"]``。
+    """
     rows: list[dict] = []
     for item in variants.get("seal_top") or []:
+        slots = item.get("slots") or {}
+
+        def _slot_money(key: str) -> str:
+            s = slots.get(key) or {}
+            return _fmt_auction_money(s.get("seal_amount"))
+
+        amount_val = item.get("open_amount")
+        if amount_val is None:
+            amount_val = item.get("matched_amount_est")
+        if amount_val is None:
+            amount_val = (slots.get("0925") or {}).get("amount")
         rows.append({
             "code": item.get("code", ""),
             "name": item.get("name", ""),
             "concept": item.get("concept", ""),
             "lianban": item.get("lianban", ""),
             "price": item.get("price", ""),
-            "amount": _fmt_auction_money(item.get("amount")),
+            "amount": _fmt_auction_money(amount_val),
             "turnover": item.get("turnover_rate", ""),
             "ratio": item.get("prev_amount_ratio", ""),
             "change": item.get("change_pct", ""),
-            "s0915": _fmt_auction_money(item.get("slot0915")),
-            "s0920": _fmt_auction_money(item.get("slot0920")),
-            "s0925": _fmt_auction_money(item.get("slot0925")),
+            "s0915": _slot_money("0915"),
+            "s0920": _slot_money("0920"),
+            "s0925": _slot_money("0925"),
         })
     return rows
 

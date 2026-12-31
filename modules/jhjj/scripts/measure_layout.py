@@ -39,6 +39,7 @@ STATS_PAIRS: list[tuple[str, str | None]] = [
     ("竞价上涨", "创业板开盘(%)"),
     ("竞价涨停总封单(亿)", "科创50开盘(%)"),
     ("隔夜最大封单(亿)", "北证50开盘(%)"),
+    ("全A指数开盘(%)", None),
     ("竞价最大封单(亿)", None),
     ("竞价涨幅最大板块", None),
 ]
@@ -84,28 +85,21 @@ def _fmt_stats_value(raw: str) -> str:
 def build_daban_stats_html(stats: dict) -> str:
     if not stats:
         return '<div class="stats-empty">统计数据暂无</div>'
+    # 单列渲染（与 React DabanStats 一致）：每项独占一行 colspan=2，字号可放大。
     rows: list[str] = []
     for left_key, right_key in STATS_PAIRS:
-        has_left = stats.get(left_key) is not None
-        has_right = right_key is not None and stats.get(right_key) is not None
-        if not has_left and not has_right:
-            continue
-        if right_key is None:
+        if stats.get(left_key) is not None:
             rows.append(
                 '<tr>'
-                f'<td class="stats-td stats-td-left stats-td-full" colspan="2">'
+                f'<td class="stats-td stats-td-full" colspan="2">'
                 f'<span class="stats-label">{_esc(left_key)}</span>'
                 f'{_fmt_stats_value(stats.get(left_key, ""))}'
                 "</td></tr>"
             )
-        else:
+        if right_key is not None and stats.get(right_key) is not None:
             rows.append(
-                "<tr>"
-                f'<td class="stats-td stats-td-left">'
-                f'<span class="stats-label">{_esc(left_key)}</span>'
-                f'{_fmt_stats_value(stats.get(left_key, ""))}'
-                "</td>"
-                f'<td class="stats-td stats-td-right">'
+                '<tr>'
+                f'<td class="stats-td stats-td-full" colspan="2">'
                 f'<span class="stats-label">{_esc(right_key)}</span>'
                 f'{_fmt_stats_value(stats.get(right_key, ""))}'
                 "</td></tr>"
@@ -366,9 +360,9 @@ PROBE_TPL = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <title>probe</title>
-<link rel="stylesheet" href="../../../src/styles/element-plus.css">
-<link rel="stylesheet" href="../../../src/styles/software.css">
-<link rel="stylesheet" href="../../../src/styles/jjlive.css">
+<link rel="stylesheet" href="../../../../../src/modules/jhjj/styles/element-plus.css">
+<link rel="stylesheet" href="../../../../../src/modules/jhjj/styles/software.css">
+<link rel="stylesheet" href="../../../../../src/modules/jhjj/styles/jjlive.css">
 <style>
   html,body{margin:0;padding:0;background:#2a1208}
   .jhjj-software{position:relative;width:1600px;height:700px;overflow:hidden;

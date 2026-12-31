@@ -95,28 +95,38 @@ def main() -> int:
     run(mod, [sys.executable, "scripts/generate_script.py", "--date", date, "--force"])
     run(mod, [sys.executable, "scripts/build_audio.py", "--date", date, "--force"])
 
-    # 2) 复用旧 combined layout 构造 layout_report.json（含 jjlive tables）
-    old_props = read_json(public_dir(date) / "video_props.json")
-    if not old_props:
-        raise RuntimeError(f"combined video_props 缺失: {public_dir(date) / 'video_props.json'}")
-    ol = old_props["views"]["jhjj"]["layout"]
-    layout = {
-        "date": date,
-        "jingjia": {
-            "clientHeight": ol["jingjia"]["clientHeight"],
-            "clientWidth": ol["jingjia"].get("clientWidth", 1558),
-            "scrollHeight": ol["jingjia"]["scrollHeight"],
-            "maxScroll": ol["jingjia"]["maxScroll"],
-            "anchorTops": ol["jingjia"]["anchorTops"],
-        },
-        "jjlive": {
-            "tables": ol["jjlive"]["tables"],
-        },
-        "targets": ol.get("targets", []),
-    }
-    write_json(mod / "data" / date / "layout_report.json", layout)
-    print(f"[regenerate] 复用旧 layout（anchorTops {len(layout['jingjia']['anchorTops'])} 行，"
-          f"maxScroll {layout['jingjia']['maxScroll']}）")
+    # 2) 构造 layout_report.json（含 jjlive tables 几何，供 build_timeline 计算滚动目标）。
+    #    若 git 内已提交最新的 layout_report.json（列3 字号放大后本地重测的 jjlive 几何），
+    #    则优先使用；否则复用旧 combined layout。复用旧几何会在字号/行高变化时使高亮滚动错位。
+    layout_path = mod / "data" / date / "layout_report.json"
+    git_layout = read_json(layout_path) if layout_path.exists() else None
+    if git_layout and git_layout.get("jjlive", {}).get("tables"):
+        layout = git_layout
+        db = layout["jjlive"]["tables"].get("daban") or {}
+        print(f"[regenerate] 使用 git 内 layout_report.json（jjlive 几何已更新，"
+              f"daban maxScroll={db.get('maxScroll', '?')} rows={len(db.get('rowTops') or {})}）")
+    else:
+        old_props = read_json(public_dir(date) / "video_props.json")
+        if not old_props:
+            raise RuntimeError(f"combined video_props 缺失: {public_dir(date) / 'video_props.json'}")
+        ol = old_props["views"]["jhjj"]["layout"]
+        layout = {
+            "date": date,
+            "jingjia": {
+                "clientHeight": ol["jingjia"]["clientHeight"],
+                "clientWidth": ol["jingjia"].get("clientWidth", 1558),
+                "scrollHeight": ol["jingjia"]["scrollHeight"],
+                "maxScroll": ol["jingjia"]["maxScroll"],
+                "anchorTops": ol["jingjia"]["anchorTops"],
+            },
+            "jjlive": {
+                "tables": ol["jjlive"]["tables"],
+            },
+            "targets": ol.get("targets", []),
+        }
+        write_json(layout_path, layout)
+        print(f"[regenerate] 复用旧 layout（anchorTops {len(layout['jingjia']['anchorTops'])} 行，"
+              f"maxScroll {layout['jingjia']['maxScroll']}）")
 
     # 3) jhjj build_timeline（重建 doc.html，不重新测量布局）
     run(mod, [sys.executable, "scripts/measure_layout.py", "--date", date, "--no-browser"])
