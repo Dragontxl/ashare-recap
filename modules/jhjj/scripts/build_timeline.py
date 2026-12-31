@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import subprocess
 import sys
@@ -56,17 +57,66 @@ def ffmpeg_concat(segments: list[dict], out_path: Path, total_sec: float) -> Non
         raise RuntimeError(f"voiceover 拼接失败: {res.stderr[:400]}")
 
 
-def to_cues(cues: list[dict]) -> list[dict]:
-    """字幕帧为段内相对帧；snake_case → 组件使用的 camelCase。"""
-    return [
-        {
+def to_cues(cues: list[dict], kind: str = "", jjlive: dict | None = None) -> list[dict]:
+    """字幕帧为段内相对帧；snake_case → 组件使用的 camelCase。
+
+    kind == 'opening' 时按竞价统计行匹配高亮目标（stats:<key>），
+    kind == 'jjlive' 时按解说提到的个股匹配高亮目标（stock:<code>）。
+    """
+    out: list[dict] = []
+    for c in cues:
+        targets = compute_cue_targets(c["text"], kind, jjlive or {})
+        item: dict = {
             "text": c["text"],
             "raw": c.get("raw", c["text"]),
             "startFrame": int(c["start_frame"]),
             "endFrame": int(c["end_frame"]),
         }
-        for c in cues
-    ]
+        if targets:
+            item["targets"] = targets
+        out.append(item)
+    return out
+
+
+# 竞价统计高亮匹配（仅 opening 段）：把解说词数据点映射到竞价统计表行。
+# 模式按数据点语义精确匹配，避免“涨停总封单”误配“竞价涨停家数”。
+STATS_TARGET_PATTERNS = [
+    (re.compile(r"涨停[^，。]{0,6}?\d+\s*家"), "竞价涨停家数"),
+    (re.compile(r"跌停[^，。]{0,6}?\d+\s*家"), "竞价跌停家数"),
+    (re.compile(r"上涨[^，。]*\d+\s*家|上涨\s*家数"), "竞价上涨"),
+    (re.compile(r"总封单"), "竞价涨停总封单(亿)"),
+    (re.compile(r"隔夜"), "隔夜最大封单(亿)"),
+    (re.compile(r"竞价最大封单"), "竞价最大封单(亿)"),
+    (re.compile(r"最大板块|涨幅最大"), "竞价涨幅最大板块"),
+    (re.compile(r"全A指数"), "全A指数开盘(%)"),
+    (re.compile(r"上证(?:指数)?"), "上证开盘(%)"),
+    (re.compile(r"深证|深成"), "深证开盘(%)"),
+    (re.compile(r"创业板"), "创业板开盘(%)"),
+    (re.compile(r"科创50"), "科创50开盘(%)"),
+    (re.compile(r"北证50"), "北证50开盘(%)"),
+]
+
+
+def compute_cue_targets(text: str, kind: str, jjlive: dict) -> list[str]:
+    """把 cue 文本映射到高亮目标（stats:<key> 或 stock:<code>）。
+
+    opening 段：匹配竞价统计行的数据点；jjlive 涨停/跌停段：匹配对应子表个股。
+    其余段返回空。
+    """
+    if not text:
+        return []
+    if kind == "opening":
+        return [f"stats:{key}" for pat, key in STATS_TARGET_PATTERNS if pat.search(text)]
+    if kind == "jjlive":
+        daban = (jjlive or {}).get("daban") or {}
+        targets: list[str] = []
+        for s in list(daban.get("limitUpStocks", [])) + list(daban.get("limitDownStocks", [])):
+            name = str(s.get("name", ""))
+            code = str(s.get("code", ""))
+            if (name and name in text) or (code and code in text):
+                targets.append(f"stock:{code}")
+        return targets
+    return []
 
 
 def clamp_target(top: float, max_scroll: float) -> int:
@@ -154,7 +204,7 @@ def main() -> int:
             "voiceStart": voice_start,
             "audioFrames": frames,
             "durationFrames": frames,
-            "cues": to_cues(seg["cues"]),
+            "cues": to_cues(seg["cues"], seg.get("kind", ""), jjlive),
         })
         voice_start += frames + (HOLD + SCROLL + SETTLE if idx < len(audio["segments"]) - 1 else 0)
 

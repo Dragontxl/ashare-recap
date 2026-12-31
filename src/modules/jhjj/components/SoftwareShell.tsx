@@ -31,8 +31,8 @@ export interface SoftwareShellProps {
   onJjliveLayoutReady: (l: JjliveLayoutReady) => void;
   /** 当前解说段在 jingjia 文档中的高亮行区间 */
   highlight?: HighlightRange | null;
-  /** 当前解说段在 jjlive 中要高亮的股票代码 */
-  highlightRowCode: string | null;
+  /** 当前字幕在 jjlive 中要高亮的数据点：'stats:<key>' 或 'stock:<code>' */
+  highlightTargets: string[];
   dateText: string;
 }
 
@@ -45,7 +45,7 @@ export function SoftwareShell({
   onJingjiaLayoutReady,
   onJjliveLayoutReady,
   highlight,
-  highlightRowCode,
+  highlightTargets,
   dateText,
 }: SoftwareShellProps): React.JSX.Element {
   const activeTab = activeView === 'jjlive' ? 0 : 4;
@@ -89,7 +89,7 @@ export function SoftwareShell({
                   <JjliveView
                     data={jjlive}
                     scrollTops={jjliveScrollTops}
-                    highlightRowCode={highlightRowCode}
+                    highlightTargets={highlightTargets}
                     onLayoutReady={onJjliveLayoutReady}
                   />
                 </div>

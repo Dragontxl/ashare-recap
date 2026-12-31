@@ -162,14 +162,17 @@ export function RecapVideo({
 
   // 当前解说段的高亮（仅在对应视图下生效）
   let highlight: HighlightRange | null = null;
-  let highlightRowCode: string | null = null;
+  let highlightTargets: string[] = [];
   for (const seg of segments) {
     if (frame >= seg.voiceStart && frame < seg.voiceStart + seg.durationFrames) {
       if (seg.view === 'jingjia' && seg.hlStart != null && seg.hlEnd != null) {
         highlight = { start: seg.hlStart, end: seg.hlEnd };
       }
       if (seg.view === 'jjlive') {
-        highlightRowCode = seg.rowCode;
+        // 随解说逐个高亮：取当前字幕 cue 的目标（竞价统计行 / 个股行）
+        const local = frame - seg.voiceStart;
+        const cue = (seg.cues ?? []).find((c) => local >= c.startFrame && local < c.endFrame);
+        highlightTargets = cue?.targets ?? [];
       }
       break;
     }
@@ -227,7 +230,7 @@ export function RecapVideo({
             onJingjiaLayoutReady={() => {}}
             onJjliveLayoutReady={() => {}}
             highlight={highlight}
-            highlightRowCode={highlightRowCode}
+            highlightTargets={highlightTargets}
             dateText={dateText}
           />
           <AiAssistantFloat />

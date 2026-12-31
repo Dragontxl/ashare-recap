@@ -978,7 +978,8 @@
 
 /* ---- 解说段落高亮：与文档视图同款柔和高亮（底色 + 3px 左条）---- */
 .jjlive-view .stock-item,
-.jjlive-view .daban-stats {
+.jjlive-view .daban-stats,
+.jjlive-view .stats-td {
   transition: background 0.4s ease, box-shadow 0.4s ease;
 }
 
@@ -989,5 +990,6 @@
 
 .jjlive-view .stats-td.rv-highlight {
   background: rgba(249, 115, 22, 0.1);
+  box-shadow: inset 3px 0 0 0 rgba(234, 88, 12, 0.3);
   border-radius: 4px;
 }

@@ -3,6 +3,8 @@ export type Cue = {
   raw: string;
   startFrame: number;
   endFrame: number;
+  /** 该字幕对应的 jjlive 高亮目标：'stats:<竞价统计key>' 或 'stock:<股票代码>' */
+  targets?: string[];
 };
 
 /** 内容视图：jingjia = 文档系统→竞价分析；jjlive = 竞价封单（三列） */
@@ -27,7 +29,7 @@ export type Segment = {
   view: ViewName;
   /** jjlive 视图下的目标表格 */
   table: TableName | null;
-  /** jjlive 视图下要高亮的股票代码 */
+  /** jjlive 视图下的滚动锚点股票代码（决定该段滚动到哪一行）；高亮由 cue.targets 驱动 */
   rowCode: string | null;
   audioFile: string;
   audioSrc: string;

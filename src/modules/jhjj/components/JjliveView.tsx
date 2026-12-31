@@ -9,8 +9,8 @@ export interface JjliveViewProps {
   data: JjliveData;
   /** table -> 该表格滚动容器的当前 scrollTop */
   scrollTops: Record<string, number>;
-  /** 当前要柔和高亮的股票代码（无则 null） */
-  highlightRowCode: string | null;
+  /** 当前字幕要高亮的 jjlive 目标：'stats:<竞价统计key>' 或 'stock:<股票代码>'（无则空数组） */
+  highlightTargets: string[];
   onLayoutReady: (layout: JjliveLayoutReady) => void;
 }
 
@@ -45,6 +45,8 @@ const STATS_PAIRS: [string, string | null][] = [
   ['竞价上涨', '创业板开盘(%)'],
   ['竞价涨停总封单(亿)', '科创50开盘(%)'],
   ['隔夜最大封单(亿)', '北证50开盘(%)'],
+  // 全A指数开盘：解说词会念“全A指数开盘持平”，补进统计表以便逐项高亮
+  ['全A指数开盘(%)', null],
   ['竞价最大封单(亿)', null],
   ['竞价涨幅最大板块', null],
 ];
@@ -93,7 +95,7 @@ function DabanStats({ stats }: { stats: Record<string, string> }): React.JSX.Ele
     if (rightKey === null) {
       rows.push(
         <tr key={leftKey}>
-          <td className="stats-td stats-td-left stats-td-full" colSpan={2}>
+          <td className="stats-td stats-td-left stats-td-full" colSpan={2} data-stats-key={leftKey}>
             <span className="stats-label">{leftKey}</span>
             {renderStatsValue(stats[leftKey] ?? '')}
           </td>
@@ -103,11 +105,11 @@ function DabanStats({ stats }: { stats: Record<string, string> }): React.JSX.Ele
     }
     rows.push(
       <tr key={leftKey + '|' + rightKey}>
-        <td className="stats-td stats-td-left">
+        <td className="stats-td stats-td-left" data-stats-key={leftKey}>
           <span className="stats-label">{leftKey}</span>
           {renderStatsValue(stats[leftKey] ?? '')}
         </td>
-        <td className="stats-td stats-td-right">
+        <td className="stats-td stats-td-right" data-stats-key={rightKey}>
           <span className="stats-label">{rightKey}</span>
           {renderStatsValue(stats[rightKey ?? ''] ?? '')}
         </td>
@@ -326,7 +328,7 @@ const TABLE_CONTAINERS: Record<string, string> = {
 export function JjliveView({
   data,
   scrollTops,
-  highlightRowCode,
+  highlightTargets,
   onLayoutReady,
 }: JjliveViewProps): React.JSX.Element {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -376,18 +378,26 @@ export function JjliveView({
     }
   });
 
-  // 高亮当前解说段对应的行
+  // 高亮当前字幕对应的数据点：竞价统计行（stats:<key>）与个股行（stock:<code>）
+  // 个股行仅作用在第三列“竞价分析”（#daban），避免同名代码在其它列误亮。
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    for (const item of root.querySelectorAll<HTMLElement>('.stock-item[data-code]')) {
-      const code = item.getAttribute('data-code');
-      item.classList.toggle('rv-highlight', code != null && code === highlightRowCode);
+    const statsKeys = new Set<string>();
+    const stockCodes = new Set<string>();
+    for (const t of highlightTargets) {
+      if (t.startsWith('stats:')) statsKeys.add(t.slice('stats:'.length));
+      else if (t.startsWith('stock:')) stockCodes.add(t.slice('stock:'.length));
     }
-    // 竞价统计区当前是否点亮（jjlive 段落在统计区时）
-    const stats = root.querySelector<HTMLElement>('#daban-stats');
-    stats?.classList.toggle('rv-highlight', highlightRowCode === '__stats__');
-  }, [highlightRowCode]);
+    for (const td of root.querySelectorAll<HTMLElement>('#daban [data-stats-key]')) {
+      const key = td.getAttribute('data-stats-key');
+      td.classList.toggle('rv-highlight', key != null && statsKeys.has(key));
+    }
+    for (const item of root.querySelectorAll<HTMLElement>('#daban .stock-item[data-code]')) {
+      const code = item.getAttribute('data-code');
+      item.classList.toggle('rv-highlight', code != null && stockCodes.has(code));
+    }
+  }, [highlightTargets]);
 
   return (
     <div ref={rootRef} className="jjlive-view">

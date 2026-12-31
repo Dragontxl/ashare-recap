@@ -63,7 +63,7 @@ C.【竞价封单数据】：竞价涨停/竞价跌停/竞价统计（来自解�
    - 多用短句，一句尽量不超过 25 字，少用长定语与“的”字堆叠；
    - 少用或不用书面连接词（然而、因此、同时、此外、与此同时、从而、进而、综上、鉴于），可用“不过、而且、你看、其实、说白了、另外、那、再说”等口语连接；
    - 少用或不用公文化词汇（显示、表明、呈现、体现、彰显、展现、进一步、显著、明显、较为、较强、充分、有效、依然、尚未、有待、结构、动能、合力、承接、托底、压制、退潮、分歧），尽量换成大白话；
-   - 可加“咱们、你注意、先看看、说说、说白了”等口语引导；语气词不要每段都加，全片建议只用 2—4 个，优先用在开场、风险提示（用“哈”最自然，如“多留意哈”“先看着哈”），其余段落直接收尾、不加语气词；尽量不用“呢”“哦”（显得书面、突兀）。
+   - 可加“咱们、你注意、先看看、说说、说白了”等口语引导；全片禁止使用任何语气词（哈、呢、哦、吧、啊、嘛、哟、咯、呀、哇、耶、呐、咧、嘞、喽、喔、唉、哎），一律直接收尾，不加语气词、不加“哈”“啊”等收尾。
    - 禁止“其一…其二…”“首先…其次…”“一方面…另一方面…”列点排比，禁止“是…的”判断句堆叠，禁止“这显示出/这表明”。
 7. 只输出一个 JSON 对象，不要 Markdown 代码块，不要任何解释。结构：
 {"opening":{"text":"…"},
@@ -169,6 +169,30 @@ def paragraph_block(lines: list[str], line_no: int) -> tuple[int, int]:
 
 def count_cn_chars(s: str) -> int:
     return len(re.sub(r"\s+", "", s))
+
+
+# 语气词黑名单：全片禁用（用户要求去掉所有语气词）。
+# 删除后可能残留悬空/重复标点，strip_tone_words 一并清理。
+TONE_WORDS = set("哈呢哦吧啊嘛哟咯耶哇呐咧嘞喽呀喔唉哎")
+
+
+def strip_tone_words(text: str) -> str:
+    """确定性删除语气词，并清理删除后产生的悬空/重复标点。
+
+    用于 LLM 输出通过校验后的兜底清洗：保证落盘的 narration 不含任何语气词，
+    即使模型在提示词约束下仍偶发使用。
+    """
+    if not text:
+        return text
+    out = "".join(ch for ch in text if ch not in TONE_WORDS)
+    # 重复标点折叠：，， → ，
+    out = re.sub(r"([，、；：])\1+", r"\1", out)
+    # 连接性标点后紧跟句末标点：，。 → 。
+    out = re.sub(r"[，、；：]+(?=[。；！？])", "", out)
+    # 首尾悬空标点
+    out = re.sub(r"^[，、；：]+", "", out)
+    out = re.sub(r"[，、；：]+$", "", out)
+    return out
 
 
 def digits_in(s: str) -> list[str]:
@@ -443,6 +467,32 @@ def main() -> int:
     # 确定性兜底：确保 opening 保留竞价关键数字（LLM 限流下可能丢精确值，
     # 会触发下游 consistency C4 致命门禁）。仅在缺失时追加，数字取自解析数据。
     final = _ensure_auction_numbers(final, jjlive["daban"].get("stats") or {})
+    # 确定性去语气词：全片禁止任何语气词（用户要求）。提示词规则6已约束 LLM，
+    # 这里再兜底清洗，保证落盘文本不含 哈/呢/哦/吧/啊 等，直接收尾。
+    stripped: list[str] = []
+    for obj in (final.get("opening"),):
+        if isinstance(obj, dict) and obj.get("text"):
+            clean = strip_tone_words(obj["text"])
+            if clean != obj["text"]:
+                stripped.append(f"opening:{obj['text']} -> {clean}")
+                obj["text"] = clean
+    for s in final.get("segments", []):
+        if not isinstance(s, dict):
+            continue
+        txt = s.get("narration")
+        if txt:
+            clean = strip_tone_words(txt)
+            if clean != txt:
+                stripped.append(f"{s.get('kind')}:{txt} -> {clean}")
+                s["narration"] = clean
+        if s.get("kind") == "opening" and s.get("text"):
+            clean = strip_tone_words(s["text"])
+            if clean != s["text"]:
+                s["text"] = clean
+    if stripped:
+        print("[script] 已删除语气词：", flush=True)
+        for line in stripped:
+            print(f"    {line}", flush=True)
     final["llm"] = {
         "model": cfg("AGNES_MODEL", "agnes-3.0-flash"),
         "base_url": cfg("AGNES_BASE_URL", "https://api.agnes-ai.cn/v1"),
@@ -636,7 +686,6 @@ def validate_output(obj: dict, doc_text: str, csv_text: str, review: str, info: 
 
     # 组装最终顺序：opening → jjlive(涨停/跌停) → 情绪 → 主题×k → 热点 → 风险
     opening_section = info["opening"]
-    o_start, o_end = section_block(info["lines"], info["sections"]["一"])
     opening_seg = {
         "kind": "opening",
         "part": "一、竞价数据",
@@ -645,10 +694,12 @@ def validate_output(obj: dict, doc_text: str, csv_text: str, review: str, info: 
         "source_text": opening_section["text"],
         "anchor": info["lines"][opening_section["first_content_line"] - 1].strip()[:22],
         "line": opening_section["first_content_line"],
-        "hlStart": o_start,
-        "hlEnd": o_end,
-        "view": "jingjia",
-        "table": None,
+        "hlStart": None,
+        "hlEnd": None,
+        # 开场即显示“竞价封单”标签页（第三列竞价分析：竞价统计+涨停/跌停子表），
+        # 随解说逐项高亮竞价统计数据；讲完竞价跌停后再切回“文档系统→竞价分析”。
+        "view": "jjlive",
+        "table": "daban",
         "rowCode": None,
     }
     # 主题段按文档行序
