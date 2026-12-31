@@ -51,6 +51,16 @@ _REPLACE = {
 # 口语词（去掉，不阻断）；避免单字（那/挺/哈）以防误伤专名
 _COLLOQUIAL = ("哈喽", "然后", "这个", "的话", "就是说", "基本上", "其实呢", "其实", "是不是", "就是", "吧")
 
+# 揭示触发词保护：这些段必须保留对应触发词（缺失则回退确定性文本），
+# 否则 build_timeline 的 reveal 无法按解说对齐（lhbfp overview / zjzhw 图表与展望）。
+REQUIRED_TRIGGERS = {
+    ("lhbfp", "closing"): ("市场情绪", "资金结构", "主要战场", "龙头", "出逃"),
+    ("zjzhw", "intraday"): ("上证指数",),
+    ("zjzhw", "kline"): ("上证指数",),
+    ("zjzhw", "outlook"): ("后市资金结构", "短线策略", "中线策略"),
+    ("zjzhw", "closing"): ("综合来看",),
+}
+
 # 基线冲突（v0.2 方案决定）
 _BASELINE_FIX = [
     ("4000多亿美元", "4500亿美元"),
@@ -224,7 +234,7 @@ def needs_llm(text: str, module: str, meta: dict, *, is_echo_target: bool) -> bo
     return False
 
 
-def llm_rewrite(module: str, seg_meta: dict, text: str, facts: dict, links: dict, *, attempts: int = 3) -> str:
+def llm_rewrite(module: str, seg_meta: dict, text: str, facts: dict, links: dict, *, attempts: int = 3, required: tuple[str, ...] = ()) -> str:
     prompt = _build_prompt(module, seg_meta, text, facts, links)
     last = ""
     for _ in range(attempts):
@@ -242,6 +252,10 @@ def llm_rewrite(module: str, seg_meta: dict, text: str, facts: dict, links: dict
             nar = scrub(nar.strip())
             if hit_forbidden(nar):
                 last = f"命中禁用词 {hit_forbidden(nar)}"
+                continue
+            miss = [t for t in required if t not in nar]
+            if miss:
+                last = f"缺失揭示触发词 {miss}"
                 continue
             return nar
         except Exception as e:  # noqa: BLE001
@@ -299,6 +313,7 @@ def rewrite_module(module: str, date: str, facts: dict, links: dict, *, use_llm:
     results: list[dict] = []
 
     for kp, text, meta in slots:
+        req = REQUIRED_TRIGGERS.get((module, meta["kind"]), ())
         th = sha256_text(text)
         key = sha256_text(f"{th}|{facts_digest}|{links_digest}")[:12]
         cache = data_dir(date) / "cache" / f"rewrite_{module}_{key}.json"
@@ -308,14 +323,16 @@ def rewrite_module(module: str, date: str, facts: dict, links: dict, *, use_llm:
             if cached and cached.get("module") == module and cached.get("key_path") == kp:
                 # LLM 模式下不复用 deterministic 缓存（重新生成后覆盖）
                 if not use_llm or cached.get("source") == "llm":
-                    new_text = cached.get("text")
+                    ct = cached.get("text")
+                    if not req or all(t in (ct or "") for t in req):
+                        new_text = ct
         if new_text is None:
             base = scrub(deterministic_fix(text, module, meta["kind"]))
             candidate = None
             is_echo_target = (kp == echo_target and bool(echo))
             if use_llm and needs_llm(text, module, meta, is_echo_target=is_echo_target):
                 try:
-                    candidate = llm_rewrite(module, meta, base, facts, links)
+                    candidate = llm_rewrite(module, meta, base, facts, links, required=req)
                 except Exception as e:  # noqa: BLE001
                     print(f"  [rewrite] {module}/{kp} LLM 失败，用确定性兜底: {str(e)[:120]}", flush=True)
                     errors += 1
@@ -326,6 +343,9 @@ def rewrite_module(module: str, date: str, facts: dict, links: dict, *, use_llm:
                     final = base
             final = scrub(final)
             if not final or len(final) < 20:
+                final = base
+            # 揭示触发词保护：LLM 重写可能删掉触发词 → 回退确定性 base（含触发词）
+            if req and not all(t in final for t in req):
                 final = base
             if kp == echo_target and echo:
                 final = scrub(final.rstrip("。") + "。" + echo)

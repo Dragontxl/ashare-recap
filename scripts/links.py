@@ -44,7 +44,7 @@ CN_NUM = "零一二三四五六七八九十百"
 
 
 def _norm(s: str) -> str:
-    return re.sub(r"[\s，。；、：！？,.;:!?（）()“”\"'《》·]+", "", s or "")
+    return re.sub(r"[\s，。；、：！？,.;:!?（）()“”\"'《》·/]+", "", s or "")
 
 
 def iter_stock_names(facts: dict) -> list[tuple[str, dict]]:
