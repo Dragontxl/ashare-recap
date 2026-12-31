@@ -98,17 +98,18 @@ def main() -> int:
     # 2) 构造 layout_report.json（含 jjlive tables 几何，供 build_timeline 计算滚动目标）。
     #    若 git 内已提交最新的 layout_report.json（列3 字号放大后本地重测的 jjlive 几何），
     #    则优先使用；否则复用旧 combined layout。复用旧几何会在字号/行高变化时使高亮滚动错位。
+    #    old_props 同时供步骤4 反推其余模块 module video_props，必须始终读取。
     layout_path = mod / "data" / date / "layout_report.json"
     git_layout = read_json(layout_path) if layout_path.exists() else None
+    old_props = read_json(public_dir(date) / "video_props.json")
+    if not old_props:
+        raise RuntimeError(f"combined video_props 缺失: {public_dir(date) / 'video_props.json'}")
     if git_layout and git_layout.get("jjlive", {}).get("tables"):
         layout = git_layout
         db = layout["jjlive"]["tables"].get("daban") or {}
         print(f"[regenerate] 使用 git 内 layout_report.json（jjlive 几何已更新，"
               f"daban maxScroll={db.get('maxScroll', '?')} rows={len(db.get('rowTops') or {})}）")
     else:
-        old_props = read_json(public_dir(date) / "video_props.json")
-        if not old_props:
-            raise RuntimeError(f"combined video_props 缺失: {public_dir(date) / 'video_props.json'}")
         ol = old_props["views"]["jhjj"]["layout"]
         layout = {
             "date": date,
