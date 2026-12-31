@@ -220,10 +220,24 @@ jobs:
           node-version: '22'
 
       - name: System deps
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-noto-cjk
-          fc-cache -f
+          set +e
+          for i in 1 2 3; do
+            echo "=== apt 安装尝试 $i/3 ==="
+            timeout 300 sudo apt-get update
+            timeout 600 sudo apt-get install -y ffmpeg fonts-noto-cjk
+            rc=$?
+            if [ $rc -eq 0 ]; then
+              fc-cache -f
+              echo "apt 安装成功"
+              exit 0
+            fi
+            echo "apt 第 $i 次失败 (rc=$rc)，30s 后重试"
+            sleep 30
+          done
+          echo "apt 连续 3 次失败"
+          exit 1
 
       - name: Python deps
         run: pip install -r requirements.txt
@@ -253,7 +267,7 @@ jobs:
         run: |
           python -X utf8 scripts/render.py --date "${{ needs.prep.outputs.date }}" \
             --block-idx ${{ matrix.block }} --blocks ${{ env.RECAP_BLOCKS }} \
-            --workers 4 --remotion-concurrency 2
+            --workers 3 --remotion-concurrency 2
 
       - name: Upload block
         if: always()

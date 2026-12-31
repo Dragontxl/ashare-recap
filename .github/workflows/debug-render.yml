@@ -186,10 +186,24 @@ jobs:
           node-version: '22'
 
       - name: System deps
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-noto-cjk
-          fc-cache -f
+          set +e
+          for i in 1 2 3; do
+            echo "=== apt 安装尝试 $i/3 ==="
+            timeout 300 sudo apt-get update
+            timeout 600 sudo apt-get install -y ffmpeg fonts-noto-cjk
+            rc=$?
+            if [ $rc -eq 0 ]; then
+              fc-cache -f
+              echo "apt 安装成功"
+              exit 0
+            fi
+            echo "apt 第 $i 次失败 (rc=$rc)，30s 后重试"
+            sleep 30
+          done
+          echo "apt 连续 3 次失败"
+          exit 1
 
       - name: Python deps
         run: pip install -r requirements.txt
@@ -228,10 +242,24 @@ jobs:
           node-version: '22'
 
       - name: System deps
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-noto-cjk
-          fc-cache -f
+          set +e
+          for i in 1 2 3; do
+            echo "=== apt 安装尝试 $i/3 ==="
+            timeout 300 sudo apt-get update
+            timeout 600 sudo apt-get install -y ffmpeg fonts-noto-cjk
+            rc=$?
+            if [ $rc -eq 0 ]; then
+              fc-cache -f
+              echo "apt 安装成功"
+              exit 0
+            fi
+            echo "apt 第 $i 次失败 (rc=$rc)，30s 后重试"
+            sleep 30
+          done
+          echo "apt 连续 3 次失败"
+          exit 1
 
       - name: Python deps
         run: pip install -r requirements.txt
@@ -290,10 +318,24 @@ jobs:
           node-version: '22'
 
       - name: System deps
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-noto-cjk
-          fc-cache -f
+          set +e
+          for i in 1 2 3; do
+            echo "=== apt 安装尝试 $i/3 ==="
+            timeout 300 sudo apt-get update
+            timeout 600 sudo apt-get install -y ffmpeg fonts-noto-cjk
+            rc=$?
+            if [ $rc -eq 0 ]; then
+              fc-cache -f
+              echo "apt 安装成功"
+              exit 0
+            fi
+            echo "apt 第 $i 次失败 (rc=$rc)，30s 后重试"
+            sleep 30
+          done
+          echo "apt 连续 3 次失败"
+          exit 1
 
       - name: Python deps
         run: pip install -r requirements.txt
@@ -327,7 +369,7 @@ jobs:
             python -X utf8 scripts/render.py --date "${{ inputs.date }}" \
               --frame-start ${{ matrix.start }} --frame-end ${{ matrix.end }} \
               --debug-tag block_${{ matrix.block }} \
-              --workers 4 --remotion-concurrency 2 --scale ${{ inputs.scale }}
+              --workers 3 --remotion-concurrency 2 --scale ${{ inputs.scale }}
             rc=$?
             if [ $rc -eq 0 ]; then echo "块 ${{ matrix.block }} 渲染成功"; exit 0; fi
             echo "块 ${{ matrix.block }} 第 $i 次失败 (rc=$rc)；已生成子段保留，10s 后重试复用"
