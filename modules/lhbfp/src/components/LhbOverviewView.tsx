@@ -136,11 +136,6 @@ export const LhbOverviewView: React.FC<LhbOverviewViewProps> = ({ data, focus, p
           </div>
         </div>
       </div>
-
-      {/* AI 免责声明（常驻小字，不口播） */}
-      <div className="lhb-disclaimer">
-        本报告由 AI 模型基于公开龙虎榜数据自动生成，仅供学习与参考，不构成投资建议。
-      </div>
     </div>
   );
 };
