@@ -21,7 +21,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from common import normalize_date, public_dir, read_json, setup_stdio, write_json
+from common import data_dir, normalize_date, public_dir, read_json, setup_stdio, write_json
 from build_timeline import build as build_combined
 
 MODULE_ORDER = ["pqjy", "jhjj", "pmfp", "lhbfp", "zjzhw"]
@@ -135,19 +135,47 @@ def main() -> int:
     for m in MODULE_ORDER:
         override[m] = new_jhjj if m == "jhjj" else _module_props_from_combined(old_props, m, date)
 
+    # 4.5) 同步 combined audio_manifest 的 jhjj 条目（关键修复）
+    # 旧 prep artifact 的 combined manifest 是 7 段（无 jjlive、含 closing），而新模块
+    # 段是 8 段（含 jjlive、无 closing）。若直接用旧 manifest，build_combined 会把
+    # localIndex 0-6 的 audioSrc 映射错位、localIndex 7 无匹配而保留模块命名
+    # data/<date>/audio/seg_XX.mp3（顶层未复制该名 → 渲染 404）。
+    # 这里用新模块段重建 jhjj 条目，命名与步骤 6 复制一致（jhjj_<idx>.<ext>）。
+    manifest_path = data_dir(date) / "combined" / "audio_manifest.json"
+    combined_manifest = read_json(manifest_path) or {}
+    combined_segs = [a for a in (combined_manifest.get("segments") or []) if a.get("module") != "jhjj"]
+    jhjj_copies = []  # (idx, audio_file, pub_name) 供步骤 6 复制
+    for s in new_jhjj["segments"]:
+        idx = int(s["index"])
+        audio_file = s.get("audioFile") or f"seg_{idx:02d}.mp3"
+        ext = audio_file.rsplit(".", 1)[-1] if "." in audio_file else "mp3"
+        pub_name = f"jhjj_{idx:02d}.{ext}"
+        e = dict(s)
+        e["module"] = "jhjj"
+        e["localIndex"] = idx
+        e["audioSrc"] = f"data/{date}/audio/{pub_name}"
+        e["audio_file"] = audio_file
+        e.pop("index", None)
+        e.pop("audioFile", None)
+        combined_segs.append(e)
+        jhjj_copies.append((idx, audio_file, pub_name))
+    combined_manifest["segments"] = combined_segs
+    write_json(manifest_path, combined_manifest)
+    print(f"[regenerate] combined audio_manifest jhjj 同步：{len(jhjj_copies)} 段")
+
     # 5) 重装配 combined（删 card_01/card_02 + jhjj closing 段）
     patched = build_combined(date, module_props_override=override)
     print(f"[regenerate] combined 重装配完成：durationInFrames={patched['durationInFrames']}")
 
-    # 6) 复制新 jhjj 音频到顶层
+    # 6) 复制新 jhjj 音频到顶层（命名与同步后的 manifest audioSrc 一致）
     pub_audio = public_dir(date) / "audio"
     pub_audio.mkdir(parents=True, exist_ok=True)
-    for s in new_jhjj["segments"]:
-        src = mod / "public" / "data" / date / "audio" / s["audioFile"]
-        dst = pub_audio / f"jhjj_{s['index']:02d}.mp3"
+    for idx, audio_file, pub_name in jhjj_copies:
+        src = mod / "public" / "data" / date / "audio" / audio_file
+        dst = pub_audio / pub_name
         if src.exists():
             shutil.copy2(src, dst)
-            print(f"[regenerate] 音频 {dst.name} <- {s['audioFile']}")
+            print(f"[regenerate] 音频 {pub_name} <- {audio_file}")
         else:
             print(f"[regenerate] 警告：音频缺失 {src}")
     return 0
