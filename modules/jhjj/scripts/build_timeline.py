@@ -113,10 +113,28 @@ def compute_cue_targets(text: str, kind: str, jjlive: dict) -> list[str]:
         for s in list(daban.get("limitUpStocks", [])) + list(daban.get("limitDownStocks", [])):
             name = str(s.get("name", ""))
             code = str(s.get("code", ""))
-            if (name and name in text) or (code and code in text):
+            if _stock_name_hit(name, text) or (code and code in text):
                 targets.append(f"stock:{code}")
         return targets
     return []
+
+
+def _stock_name_hit(name: str, text: str) -> bool:
+    """股票名是否出现在解说词中（允许解说只念名称的连续片段，≥3 字）。
+
+    如“中新赛克”念成“新赛克”也命中，避免 LLM 简化简称导致个股行漏高亮。
+    """
+    if not name:
+        return False
+    if name in text:
+        return True
+    n = len(name)
+    if n < 3:
+        return False
+    for i in range(n - 2):
+        if name[i:i + 3] in text:
+            return True
+    return False
 
 
 def clamp_target(top: float, max_scroll: float) -> int:
