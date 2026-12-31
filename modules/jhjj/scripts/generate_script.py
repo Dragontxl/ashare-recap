@@ -51,7 +51,7 @@ C.【竞价封单数据】：竞价涨停/竞价跌停/竞价统计（来自解�
    - part：A中对应的一级标题（如“三、盘前热竞价表现”），去掉首尾空格；
    - title：不超过10个字的小标题，不含标点；
    - anchor：从该段核心原文行开头截取的连续 10—20 个字，必须与A原文逐字一致（不改字、不改标点、不加省略号）；
-   - narration：50—110 个汉字的口语化解说（建议控制在 60—95 字，避免超长；风格必须符合规则7），只能使用A原文该主题内的信息；遵守规则2的指数表述要求；不得引用B中的收盘数字；不得编造任何数字、涨跌幅、因果；不得出现“建议买入/建议卖出/建议关注/建议加仓/建议减仓/推荐/回避/半仓/满仓/空仓/加仓/减仓/止盈/止损/建仓/抄底/买入/卖出/目标价”等投资建议或仓位措辞，需要表达倾向时用“可以留意、观察、关注”等中性表述；不得使用“X进X”“X天X板”等连板语义表述；
+   - narration：50—110 个汉字的口语化解说（建议控制在 60—95 字，避免超长；风格必须符合规则6），只能使用A原文该主题内的信息；遵守规则2的指数表述要求；不得引用B中的收盘数字；不得编造任何数字、涨跌幅、因果；不得出现“建议买入/建议卖出/建议关注/建议加仓/建议减仓/推荐/回避/半仓/满仓/空仓/加仓/减仓/止盈/止损/建仓/抄底/买入/卖出/目标价”等投资建议或仓位措辞，需要表达倾向时用“可以留意、观察、关注”等中性表述；不得使用“X进X”“X天X板”等连板语义表述；
    - why_selected：一句话说明与B中哪条收盘数据或当日盘面相关（只写在这里，不要写进 narration）。
 5. jjlive 两段（竞价涨停/竞价跌停佐证，画面切到“竞价封单”标签展示对应子表）：
    - limit_up.narration：基于A中提及竞价涨停个股（如“广东鸿图（002101）（机器人）竞价涨幅10.01%实现2进3”）的原文概括，说明竞价涨停家数与前排个股；50—110 字（建议 60—90 字）；数字必须与C中竞价涨停子表一致（家数即可），不得使用“X进X”表述；
@@ -59,19 +59,17 @@ C.【竞价封单数据】：竞价涨停/竞价跌停/竞价统计（来自解�
    - 重要：limit_up / limit_down 的 narration 一律不得念任何个股的涨跌幅百分比（如“涨幅10.01%”“跌幅-10.71%”）。涨跌幅只显示在画面表格里，解说词只讲“涨停3家、分别是…”“跌停10家、集中在…板块”这类家数+个股/板块描述，把涨跌幅留给画面。
    - 各自 anchor：A原文中提及对应个股的连续 10—20 个字，逐字一致；
    - 各自 why_selected：说明与B/当日盘面相关的一句。
-6. closing：一句收束，25—45 个字，只能基于A原文“六、总结”，不含投资建议；风格必须口语化（见规则7）。
-7. 口语化要求（贯穿 opening、所有 narration 与 closing）：像跟股民朋友聊天那样说，不要写成研究报告或新闻稿。
+6. 口语化要求（贯穿 opening 与所有 narration）：像跟股民朋友聊天那样说，不要写成研究报告或新闻稿。
    - 多用短句，一句尽量不超过 25 字，少用长定语与“的”字堆叠；
    - 少用或不用书面连接词（然而、因此、同时、此外、与此同时、从而、进而、综上、鉴于），可用“不过、而且、你看、其实、说白了、另外、那、再说”等口语连接；
    - 少用或不用公文化词汇（显示、表明、呈现、体现、彰显、展现、进一步、显著、明显、较为、较强、充分、有效、依然、尚未、有待、结构、动能、合力、承接、托底、压制、退潮、分歧），尽量换成大白话；
-   - 可加“咱们、你注意、先看看、说说、说白了”等口语引导；语气词不要每段都加，全片建议只用 2—4 个，优先用在开场、风险提示与收尾（用“哈”最自然，如“多留意哈”“先看着哈”），其余段落直接收尾、不加语气词；尽量不用“呢”“哦”（显得书面、突兀）。
+   - 可加“咱们、你注意、先看看、说说、说白了”等口语引导；语气词不要每段都加，全片建议只用 2—4 个，优先用在开场、风险提示（用“哈”最自然，如“多留意哈”“先看着哈”），其余段落直接收尾、不加语气词；尽量不用“呢”“哦”（显得书面、突兀）。
    - 禁止“其一…其二…”“首先…其次…”“一方面…另一方面…”列点排比，禁止“是…的”判断句堆叠，禁止“这显示出/这表明”。
-8. 只输出一个 JSON 对象，不要 Markdown 代码块，不要任何解释。结构：
+7. 只输出一个 JSON 对象，不要 Markdown 代码块，不要任何解释。结构：
 {"opening":{"text":"…"},
  "sections":[{"part":"…","title":"…","anchor":"…","narration":"…","why_selected":"…"}],
  "jjlive":{"limit_up":{"title":"竞价涨停","anchor":"…","narration":"…","why_selected":"…"},
-           "limit_down":{"title":"竞价跌停","anchor":"…","narration":"…","why_selected":"…"}},
- "closing":"…"}"""
+           "limit_down":{"title":"竞价跌停","anchor":"…","narration":"…","why_selected":"…"}}}"""
 
 
 # ---------------------------------------------------------------------------
@@ -385,7 +383,7 @@ def main() -> int:
         + "\n【当日复盘文件结束】\n\n"
         + "请严格按系统规则输出 JSON：sections 共 5 段 = 整体情绪 + 2—3 个 A股竞价主题 + 核心热点解析 + 竞价异动与风险信号；"
         + "jjlive 两段为竞价涨停/竞价跌停佐证（数字与竞价封单数据一致，只讲家数+个股/板块，不念任何个股涨跌幅百分比）；"
-        + "narration 每段 50—110 字、只用A原文信息、不含投资建议；全篇按规则7 口语化，像跟朋友聊天，不要报告/新闻腔。"
+        + "narration 每段 50—110 字、只用A原文信息、不含投资建议；全篇按规则6 口语化，像跟朋友聊天，不要报告/新闻腔。"
     )
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -471,7 +469,6 @@ def main() -> int:
             f" | {len(narration)}字\n"
             f"           {narration}\n           why: {s.get('why_selected', '')}"
         )
-    print(f"[script] 收尾：{final['closing']['text']}")
     return 0
 
 
@@ -634,26 +631,10 @@ def validate_output(obj: dict, doc_text: str, csv_text: str, review: str, info: 
                 "hlEnd": e,
             })
 
-    closing = str(obj.get("closing", "")).strip()
-    c_len = count_cn_chars(closing)
-    if not closing:
-        errors.append("缺少 closing 收尾句")
-    elif c_len < 18 or c_len > 70:
-        errors.append(f"closing 长度 {c_len} 字，不符合 25—45 字要求。")
-    adv_c = check_advice(closing)
-    if adv_c:
-        errors.append(f"closing 含投资建议/仓位措辞 {adv_c}，请改为中性收束。")
-    miss_c = check_numbers(closing, doc_text)
-    if miss_c:
-        errors.append(f"closing 出现A原文没有的数字 {miss_c}。")
-    bad_c = check_index_points(closing)
-    if bad_c:
-        errors.append(f"closing 违反指数表述规则：{bad_c}。")
-
     if errors:
         return {"errors": errors, "warnings": warnings, "data": None}
 
-    # 组装最终顺序：opening → jjlive(涨停/跌停) → 情绪 → 主题×k → 热点 → 风险 → closing
+    # 组装最终顺序：opening → jjlive(涨停/跌停) → 情绪 → 主题×k → 热点 → 风险
     opening_section = info["opening"]
     o_start, o_end = section_block(info["lines"], info["sections"]["一"])
     opening_seg = {
@@ -678,40 +659,20 @@ def validate_output(obj: dict, doc_text: str, csv_text: str, review: str, info: 
     risk = next(s for s in cleaned if s["kind"] == "risk")
     doc_segments = [sentiment] + topics + [hotspot, risk]
 
-    closing_section = info["closing"]
-    c_line = closing_section["first_content_line"]
-    c_s, c_e = paragraph_block(info["lines"], c_line)
-    closing_seg = {
-        "kind": "closing",
-        "part": "六、总结",
-        "title": "总结",
-        "text": closing,
-        "source_text": closing_section["text"],
-        "anchor": info["lines"][closing_section["first_content_line"] - 1].strip()[:22],
-        "line": c_line,
-        "hlStart": c_s,
-        "hlEnd": c_e,
-        "view": "jingjia",
-        "table": None,
-        "rowCode": None,
-    }
-
     # 文档滚动单向校验（jingjia 段的 line 严格递增）
     jingjia_lines = [s["line"] for s in doc_segments if s.get("line")]
-    jj_all = [opening_seg["line"]] + jingjia_lines + [closing_seg["line"]]
+    jj_all = [opening_seg["line"]] + jingjia_lines
     for a, b in zip(jj_all, jj_all[1:]):
         if a is not None and b is not None and b <= a:
             errors.append(f"jingjia 段文档行序不是单向递增：{a} -> {b}，请调整主题选择，保证画面自上而下滚动。")
     if errors:
         return {"errors": errors, "warnings": warnings, "data": None}
 
-    segments = [opening_seg] + jj_segments + doc_segments + [closing_seg]
+    segments = [opening_seg] + jj_segments + doc_segments
     for idx, seg in enumerate(segments):
         seg["index"] = idx
         if seg["kind"] == "opening":
             seg["chapter"] = "竞价数据"
-        elif seg["kind"] == "closing":
-            seg["chapter"] = "收尾"
         else:
             seg["chapter"] = seg["title"]
     return {
@@ -721,7 +682,6 @@ def validate_output(obj: dict, doc_text: str, csv_text: str, review: str, info: 
             "opening": opening_seg,
             "sections": doc_segments,
             "jjlive": jj_segments,
-            "closing": {"text": closing},
             "segments": segments,
             "checks": {
                 "opening_valid": opening_valid,

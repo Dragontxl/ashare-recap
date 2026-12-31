@@ -52,20 +52,21 @@ function containerValue(
   const cur = visibleSegIndex(frame, segments, transitions);
   let best = -1;
   let prevSame = -1;
+  // 用数组位置（模块内相对）判断/索引，而非 segment.index：
+  // 合并时间线会把 segment.index 重写为全局索引，直接用会错位导致画面不滚动。
   for (let i = 0; i < segments.length; i++) {
     const s = segments[i];
-    if (s.view === view && (s.table ?? null) === (table ?? null) && s.index <= cur) {
+    if (s.view === view && (s.table ?? null) === (table ?? null) && i <= cur) {
       prevSame = best;
       best = i;
     }
   }
   if (best < 0) return 0;
-  const seg = segments[best];
-  const rest = targets[seg.index] ?? 0;
-  if (seg.index === 0) return rest;
-  const tr = transitions[seg.index - 1];
+  const rest = targets[best] ?? 0;
+  if (best === 0) return rest;
+  const tr = transitions[best - 1];
   if (!tr) return rest;
-  const entryFrom = prevSame >= 0 ? targets[segments[prevSame].index] ?? 0 : 0;
+  const entryFrom = prevSame >= 0 ? targets[prevSame] ?? 0 : 0;
   if (frame < tr.scrollStart) return entryFrom;
   if (frame >= tr.scrollEnd) return rest;
   const p = easeInOutCubic(

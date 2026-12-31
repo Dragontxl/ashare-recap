@@ -121,26 +121,25 @@ def patch_combined(old: dict, new: dict, date: str) -> dict:
     pq_ch["endFrame"] = pqjy_offset + new_pqjy_len
     pq_ch["voiceStart"] = pq_first_voice
 
-    # 5) 重算 units
+    # 5) 重算 units（动态：跟随现存桥卡，已删除的桥卡不产生独立单元）
     card_starts = {}
     for seg in old["segments"]:
         if seg.get("module") == "card":
             card_starts[seg["cardKey"]] = seg["voiceStart"] - (LEAD if seg["cardKey"] == "card_00" else CARD_LEAD)
     ch_first = {c["id"]: c["voiceStart"] for c in old["chapters"]}
-    b1, b2, b3, b4 = (card_starts[f"card_{i:02d}"] for i in (1, 2, 3, 4))
-    c1, c2, c3, c4, c5 = (ch_first[m] for m in ("pqjy", "jhjj", "pmfp", "lhbfp", "zjzhw"))
     total = old["durationInFrames"]
+    MODULES_ORDER = ("pqjy", "jhjj", "pmfp", "lhbfp", "zjzhw")
+    MODULE_CARDS = {"pmfp": "card_03", "lhbfp": "card_04"}
+    pts: list[tuple[int, str]] = [(0, "开场卡+lead")]
+    for m in MODULES_ORDER:
+        pts.append((ch_first[m], m))
+        bridge = MODULE_CARDS.get(m)
+        if bridge and bridge in card_starts:
+            pts.append((card_starts[bridge], bridge))
+    pts.append((total, "tail"))
     old["units"] = [
-        {"unit": 0, "frames": [0, c1], "content": "开场卡+lead"},
-        {"unit": 1, "frames": [c1, b1], "content": "pqjy"},
-        {"unit": 2, "frames": [b1, c2], "content": "桥1"},
-        {"unit": 3, "frames": [c2, b2], "content": "jhjj"},
-        {"unit": 4, "frames": [b2, c3], "content": "桥2"},
-        {"unit": 5, "frames": [c3, b3], "content": "pmfp"},
-        {"unit": 6, "frames": [b3, c4], "content": "桥3"},
-        {"unit": 7, "frames": [c4, b4], "content": "lhbfp"},
-        {"unit": 8, "frames": [b4, c5], "content": "桥4"},
-        {"unit": 9, "frames": [c5, total], "content": "zjzhw+tail"},
+        {"unit": i, "frames": [st, pts[i + 1][0]], "content": label}
+        for i, (st, label) in enumerate(pts[:-1])
     ]
 
     # 6) 替换 views['pqjy']

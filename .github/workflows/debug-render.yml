@@ -105,11 +105,15 @@ jobs:
           run-id: ${{ inputs.prep_run }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Regenerate pqjy (debug branch code)
+      - name: Regenerate module (debug branch code)
         if: ${{ inputs.regenerate == 'true' }}
         shell: bash
         run: |
-          python -X utf8 scripts/regenerate_pqjy.py --date "${{ inputs.date }}"
+          if [ "${{ inputs.module }}" = "jhjj" ]; then
+            python -X utf8 scripts/regenerate_jhjj.py --date "${{ inputs.date }}"
+          else
+            python -X utf8 scripts/regenerate_pqjy.py --date "${{ inputs.date }}"
+          fi
 
       - name: Compute frames
         id: compute

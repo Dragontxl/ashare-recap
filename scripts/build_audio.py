@@ -401,24 +401,26 @@ def main() -> int:
     cfg_key = f"{voice}|{speed}|{pitch}"
 
     global_segments: list[dict] = []
-    order = [("card", None), ("module", "pqjy"), ("card", None), ("module", "jhjj"),
-             ("card", None), ("module", "pmfp"), ("card", None), ("module", "lhbfp"),
-             ("card", None), ("module", "zjzhw")]
+    # 桥卡仅保留 card_03（盘面→龙虎榜）、card_04（龙虎榜→总结展望）；
+    # card_01（盘前纪要→集合竞价）、card_02（集合竞价→盘面）过渡页已删除，不再生成音频。
+    MODULE_CARDS = {"pmfp": "card_03", "lhbfp": "card_04"}
+    order = [("card", "card_00")]
+    for m in ("pqjy", "jhjj", "pmfp", "lhbfp", "zjzhw"):
+        order.append(("module", m))
+        bridge = MODULE_CARDS.get(m)
+        if bridge:
+            order.append(("card", bridge))
     cards = (read_json(data_dir(date) / "combined" / "cards.json") or {}).get("cards", [])
     card_by_key = {c["cardKey"]: c for c in cards}
-    card_order = ["card_00", "card_01", "card_02", "card_03", "card_04"]
 
-    ci = 0
-    for kind, module in order:
+    for kind, payload in order:
         if kind == "card":
-            ck = card_order[ci]
-            ci += 1
-            if ck in card_by_key:
-                global_segments.append(process_card_one(date, card_by_key[ck], voice=voice, speed=speed,
+            if payload in card_by_key:
+                global_segments.append(process_card_one(date, card_by_key[payload], voice=voice, speed=speed,
                                                         pitch=pitch, allow_sapi=allow_sapi,
                                                         force=args.force, cfg_key=cfg_key))
         else:
-            global_segments.extend(process_module(module, date, voice=voice, speed=speed,
+            global_segments.extend(process_module(payload, date, voice=voice, speed=speed,
                                                   pitch=pitch, allow_sapi=allow_sapi,
                                                   force=args.force, cfg_key=cfg_key))
 
@@ -432,7 +434,7 @@ def main() -> int:
         "voiceover_sec": round(total, 3), "segments": global_segments,
     }
     write_json(data_dir(date) / "combined" / "audio_manifest.json", manifest)
-    print(f"[audio] 完成：{len(global_segments)} 段（含 5 卡），纯语音合计 {total:.2f}s")
+    print(f"[audio] 完成：{len(global_segments)} 段（含 3 卡），纯语音合计 {total:.2f}s")
     return 0
 
 

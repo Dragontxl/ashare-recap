@@ -8,7 +8,8 @@
     1. 重跑五模块 build_timeline（先删 voiceover.mp3，按新音频重生成模块 video_props）。
     2. 读各模块 video_props，重基 voiceStart/transitions 到全局帧；
        在模块间插入桥段卡；全局段序：
-       [card_00, pqjy..., card_01, jhjj..., card_02, pmfp..., card_03, lhbfp..., card_04, zjzhw...]。
+       [card_00, pqjy..., jhjj..., pmfp..., card_03, lhbfp..., card_04, zjzhw...]。
+      （card_01 盘前纪要→集合竞价、card_02 集合竞价→盘面 过渡页已删除。）
     3. 汇总 views（按模块键）、chapters（5 章）、transitions（模块内，重基）、
        渲染单元边界（10 单元）、durationInFrames。
     4. 复制各模块 public 资产（charts/图片/layout）到 combine/public/data/<date>/。
@@ -85,15 +86,19 @@ def _copy_public_assets(date: str) -> None:
                 shutil.copy2(item, dst)
 
 
-def build(date: str) -> dict:
+def build(date: str, module_props_override: dict[str, dict] | None = None) -> dict:
     date = normalize_date(date)
-    # 1) 重跑模块 build_timeline
-    for m in MODULES:
-        timeline_module(m, date)
+    # 1) 重跑模块 build_timeline（regenerate 时可注入已生成/反推的模块 props，跳过重跑）
+    if module_props_override is None:
+        for m in MODULES:
+            timeline_module(m, date)
 
     # 2) 读模块 video_props
     module_props = {}
     for m in MODULES:
+        if module_props_override is not None and m in module_props_override:
+            module_props[m] = module_props_override[m]
+            continue
         p = module_public_dir(m, date) / "video_props.json"
         props = read_json(p)
         if not props:
@@ -108,14 +113,18 @@ def build(date: str) -> dict:
             audio_src_map[(a["module"], a.get("localIndex"))] = a.get("audioSrc", "")
 
     cards = _card_segs(date)
-    card_order = ["card_00", "card_01", "card_02", "card_03", "card_04"]
+    # 桥卡装配：card_01（盘前纪要→集合竞价）、card_02（集合竞价→盘面）过渡页已删除，
+    # 仅保留 card_00 开场 + card_03（盘面→龙虎榜）+ card_04（龙虎榜→总结展望）。
+    MODULE_CARDS = {"pmfp": "card_03", "lhbfp": "card_04"}
+    card_order = ["card_00", "card_03", "card_04"]
 
     # 3) 全局装配
     blocks: list[tuple[str, object]] = [("card", card_order[0])]
-    for i, m in enumerate(MODULES):
+    for m in MODULES:
         blocks.append(("module", m))
-        if i < len(MODULES) - 1:
-            blocks.append(("card", card_order[i + 1]))
+        bridge = MODULE_CARDS.get(m)
+        if bridge:
+            blocks.append(("card", bridge))
 
     segments: list[dict] = []
     transitions: list[dict] = []
@@ -181,7 +190,7 @@ def build(date: str) -> dict:
     total_frames = cursor
     total_sec = total_frames / FPS
 
-    # 4) 渲染单元边界
+    # 4) 渲染单元边界（动态：跟随 blocks 装配，已删除的桥卡不产生独立单元）
     units = []
     ch_first = {m: chapter_bounds[m][0] for m in MODULES}
     # 各卡 block 起点
@@ -190,19 +199,19 @@ def build(date: str) -> dict:
         if seg.get("module") == "card":
             card_starts[seg["cardKey"]] = seg["voiceStart"] - (LEAD if seg["cardKey"] == "card_00" else CARD_LEAD)
 
-    b1, b2, b3, b4 = (card_starts.get(f"card_{i:02d}") for i in (1, 2, 3, 4))
-    c1, c2, c3, c4, c5 = (ch_first[m] for m in MODULES)
+    # 边界序列：模块章节起点与桥卡起点交错（含开场卡起点 0 与总时长终点）
+    pts: list[tuple[int, str]] = [(0, "开场卡+lead")]
+    for kind, payload in blocks:
+        if kind == "card":
+            if payload == "card_00":
+                continue
+            pts.append((card_starts[payload], payload))
+        else:
+            pts.append((ch_first[payload], payload))
+    pts.append((total_frames, "tail"))
     units = [
-        {"unit": 0, "frames": [0, c1], "content": "开场卡+lead"},
-        {"unit": 1, "frames": [c1, b1], "content": "pqjy"},
-        {"unit": 2, "frames": [b1, c2], "content": "桥1"},
-        {"unit": 3, "frames": [c2, b2], "content": "jhjj"},
-        {"unit": 4, "frames": [b2, c3], "content": "桥2"},
-        {"unit": 5, "frames": [c3, b3], "content": "pmfp"},
-        {"unit": 6, "frames": [b3, c4], "content": "桥3"},
-        {"unit": 7, "frames": [c4, b4], "content": "lhbfp"},
-        {"unit": 8, "frames": [b4, c5], "content": "桥4"},
-        {"unit": 9, "frames": [c5, total_frames], "content": "zjzhw+tail"},
+        {"unit": i, "frames": [st, pts[i + 1][0]], "content": label}
+        for i, (st, label) in enumerate(pts[:-1])
     ]
 
     # 5) views 汇总：各模块数据容器（docHtml/layout/jjlive/panmian/views）
@@ -252,7 +261,7 @@ def main() -> int:
     props = build(date)
     print(f"[timeline] {date} 完成：{len(props['segments'])} 段，"
           f"共 {props['durationInFrames']} 帧（{props['durationInFrames']/FPS:.1f}s），"
-          f"10 渲染单元")
+          f"{len(props['units'])} 渲染单元")
     for c in props["chapters"]:
         print(f"   章节{c['no']} {c['name']} [{c['startFrame']},{c['endFrame']}]")
     for u in props["units"]:

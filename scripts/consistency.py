@@ -72,8 +72,8 @@ def collect_narrations(date: str) -> dict[str, list[dict]]:
         closing = s.get("closing")
         if isinstance(closing, dict):
             segs.append({"kind": "closing", "title": "收尾", "text": seg_text(closing)})
-        else:
-            segs.append({"kind": "closing", "title": "收尾", "text": str(closing or "")})
+        elif closing:
+            segs.append({"kind": "closing", "title": "收尾", "text": str(closing)})
         out[m] = segs
     return out
 
