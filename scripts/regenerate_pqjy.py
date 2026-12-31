@@ -179,15 +179,15 @@ def main() -> int:
     write_json(mod / "data" / date / "layout_report.json", layout)
     print(f"[regenerate] 复用旧 layout（anchorTops {len(layout['anchorTops'])} 行，maxScroll {layout['maxScroll']}）")
 
-    # 3) pqjy build_timeline（需 doc.html；复用旧 prep 的，未跑 measure_layout）
-    doc_src = public_dir(date) / "doc.html"
-    doc_dst = mod / "public" / "data" / date / "doc.html"
-    doc_dst.parent.mkdir(parents=True, exist_ok=True)
-    if doc_src.exists():
-        shutil.copy2(doc_src, doc_dst)
-        print(f"[regenerate] doc.html 复制到 {doc_dst}")
+    # 3) pqjy build_timeline（需 doc.html；用新下载的 panqian.txt 重新生成，
+    #    不复用旧 prep 的 doc.html——旧产物可能来自错误的源（如竞价分析））
+    #    注意：measure_layout --no-browser 只 build_doc_html 不重新测量（复用旧 layout）。
+    run(mod, [sys.executable, "scripts/measure_layout.py", "--date", date, "--no-browser"])
+    doc_path = mod / "public" / "data" / date / "doc.html"
+    if doc_path.exists():
+        print(f"[regenerate] doc.html 重新生成（panqian.txt → {doc_path}，{doc_path.stat().st_size} 字节）")
     else:
-        print("[regenerate] 警告：旧 prep 无 doc.html，build_timeline 可能失败")
+        print("[regenerate] 警告：doc.html 未生成，build_timeline 可能失败")
     run(mod, [sys.executable, "scripts/build_timeline.py", "--date", date])
 
     # 4) 补丁 combined
