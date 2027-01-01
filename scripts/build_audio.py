@@ -232,6 +232,11 @@ def ensure_tts(text: str, audio_path: Path, *, voice: str, speed: float, pitch: 
 # ---------------------------------------------------------------------------
 
 def _build_segments_from_script(script: dict) -> list[dict]:
+    """按 script.json 组装模块段落（顺序：opening → jjlive → sections → closing）。
+
+    必须保留 view/table/rowCode 等视图字段，并纳入 script["jjlive"] 佐证段
+    （jhjj 的竞价涨停/竞价跌停段），否则模块 build_timeline 取不到 table/rowCode。
+    """
     segs = []
     opening = script.get("opening")
     if isinstance(opening, dict) and opening.get("text"):
@@ -240,7 +245,19 @@ def _build_segments_from_script(script: dict) -> list[dict]:
                      "narration": opening["text"], "line": opening.get("line"),
                      "anchor": opening.get("anchor", ""), "hlStart": opening.get("hlStart"),
                      "hlEnd": opening.get("hlEnd"), "view": opening.get("view", "timeaxis"),
+                     "table": opening.get("table"), "rowCode": opening.get("rowCode"),
                      "focus": opening.get("focus", {"mode": "full"})})
+    # 模块自带的分支段（如 jhjj 的竞价涨停/竞价跌停 jjlive 佐证段）紧跟 opening
+    for j in script.get("jjlive") or []:
+        if not isinstance(j, dict):
+            continue
+        segs.append({"index": len(segs), "kind": j.get("kind", "jjlive"),
+                     "chapter": j.get("chapter") or j.get("title", ""), "part": j.get("part", ""),
+                     "title": j.get("title", ""), "narration": j.get("narration", ""),
+                     "line": j.get("line"), "anchor": j.get("anchor", ""),
+                     "why_selected": j.get("why_selected", ""), "hlStart": j.get("hlStart"),
+                     "hlEnd": j.get("hlEnd"), "view": j.get("view", "jjlive"),
+                     "table": j.get("table"), "rowCode": j.get("rowCode")})
     for i, sec in enumerate(script.get("sections") or []):
         if not isinstance(sec, dict):
             continue
@@ -250,18 +267,20 @@ def _build_segments_from_script(script: dict) -> list[dict]:
                      "line": sec.get("line"), "anchor": sec.get("anchor", ""),
                      "why_selected": sec.get("why_selected", ""), "hlStart": sec.get("hlStart"),
                      "hlEnd": sec.get("hlEnd"), "view": sec.get("view", "yidong"),
+                     "table": sec.get("table"), "rowCode": sec.get("rowCode"),
                      "focus": sec.get("focus", {"mode": "all"})})
     closing = script.get("closing")
     cv = script.get("closingView", "timeaxis")
     cf = script.get("closingFocus", {"mode": "close"})
+    ctext = ""
     if isinstance(closing, str):
-        segs.append({"index": len(segs), "kind": "closing", "chapter": "收尾", "part": "",
-                     "title": "收尾", "narration": closing, "line": None, "anchor": "",
-                     "hlStart": None, "hlEnd": None, "view": cv, "focus": cf})
+        ctext = closing.strip()
     elif isinstance(closing, dict):
+        ctext = (closing.get("text") or closing.get("narration") or "").strip()
+    if ctext:
         segs.append({"index": len(segs), "kind": "closing", "chapter": "收尾", "part": "",
-                     "title": "收尾", "narration": closing.get("text") or closing.get("narration", ""),
-                     "line": None, "anchor": "", "hlStart": None, "hlEnd": None, "view": cv, "focus": cf})
+                     "title": "收尾", "narration": ctext, "line": None, "anchor": "",
+                     "hlStart": None, "hlEnd": None, "view": cv, "focus": cf})
     return segs
 
 

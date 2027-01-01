@@ -326,7 +326,7 @@ def main() -> int:
     for s in report["segments"]:
         print(
             f"   段{s['index']} [{s['title']}] view={s['view']}"
-            f"{'/' + s['table'] + ' #' + str(s['rowCode']) if s['view'] == 'jjlive' else ''}"
+            f"{'/' + (s['table'] or '') + ' #' + str(s['rowCode'] or '') if s['view'] == 'jjlive' else ''}"
             f" 语音 {s['voiceStart']}..{s['voiceEnd']} ({s['audio_sec']}s) 滚动目标 {s['target']}"
         )
     print(f"[timeline] props -> {pub / 'video_props.json'}")
