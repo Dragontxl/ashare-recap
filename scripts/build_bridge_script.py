@@ -131,33 +131,8 @@ def build_cards(date: str, facts: dict, links: dict) -> list[dict]:
         "metrics": opening_metrics(facts),
     }
 
-    # card_01 过渡①→② 盘前纪要→集合竞价
-    a_jh = _a_cats_for(links, "jhjj")
-    jh_echo = ("；".join(a_jh[:3]) + "。" ) if a_jh else ""
-    card_01 = {
-        "cardKey": "card_01", "kind": "bridge", "chapter": "过渡 ①→②", "title": "从盘前纪要到集合竞价",
-        "narration": scrub(
-            f"先看盘前纪要，{_a_cats_for(links, 'pqjy')[:3] or '盘前消息面相对平静'}。"
-            f"到了集合竞价，市场情绪偏弱：竞价涨停{auc.get('limitUpCount')}家、跌停{auc.get('limitDownCount')}家，"
-            f"上涨{auc.get('upCount')}家，主要股指竞价{_fmt(auc.get('openPctAll'))}%。{jh_echo}"
-        ),
-        "chips": chips((f"竞价涨停{auc.get('limitUpCount')} / 跌停{auc.get('limitDownCount')}", "bad"),
-                       (f"竞价上涨{auc.get('upCount')}家", "warn")),
-    }
-
-    # card_02 过渡②→③ 集合竞价→盘面
-    top_sectors = "、".join(f"{s.get('name')}（涨停{s.get('limitUpCount')}家）" for s in sectors[:3]) or "—"
-    card_02 = {
-        "cardKey": "card_02", "kind": "bridge", "chapter": "过渡 ②→③", "title": "从集合竞价到盘面",
-        "narration": scrub(
-            f"竞价定调后，全天盘面{close.get('sentiment') or '震荡整理'}。"
-            f"上证指数盘中最高{_fmt(sh.get('high'))}点、最低{_fmt(sh.get('low'))}点，收于{_fmt(sh.get('close'))}点。"
-            f"板块方面，{top_sectors}。"
-        ),
-        "chips": chips((f"上证收{_fmt(sh.get('close'))}（{abs(pct)}%）", "bad"),
-                       (f"涨停{close.get('limitUp')} / 跌停{close.get('limitDown')}", "bad")),
-    }
-
+    # card_01（盘前纪要→集合竞价）、card_02（集合竞价→盘面）过渡页已删除，
+    # 不再生成（build_audio / build_timeline 均只装配 card_00 / card_03 / card_04）。
     # card_03 过渡③→④ 盘面→龙虎榜
     nb = (lhb.get("topNetBuy") or [])
     ns = (lhb.get("topNetSell") or [])
@@ -191,7 +166,7 @@ def build_cards(date: str, facts: dict, links: dict) -> list[dict]:
                        (f"压力{lv.get('resistanceText') or lv.get('resistance')}", "warn")),
     }
 
-    return [card_00, card_01, card_02, card_03, card_04]
+    return [card_00, card_03, card_04]
 
 
 def _llm_polish(cards: list[dict], facts: dict) -> list[dict]:

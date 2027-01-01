@@ -46,7 +46,7 @@ MODULE_CN = {"pqjy": "盘前纪要复盘", "jhjj": "集合竞价复盘", "pmfp":
              "lhbfp": "龙虎榜复盘", "zjzhw": "总结展望"}
 
 
-def _card_segs(date: str) -> dict[str, dict]:
+def _card_segs(date: str, keys: list[str] | None = None) -> dict[str, dict]:
     cards = (read_json(data_dir(date) / "combined" / "cards.json") or {}).get("cards", [])
     audio = (read_json(data_dir(date) / "combined" / "audio_manifest.json") or {}).get("segments", [])
     by_card = {}
@@ -55,6 +55,8 @@ def _card_segs(date: str) -> dict[str, dict]:
             by_card[a["cardKey"]] = a
     out = {}
     for c in cards:
+        if keys is not None and c["cardKey"] not in keys:
+            continue
         a = by_card.get(c["cardKey"])
         if not a:
             raise RuntimeError(f"卡片音频缺失: {c['cardKey']}，请先运行 build_audio.py")
@@ -112,11 +114,11 @@ def build(date: str, module_props_override: dict[str, dict] | None = None) -> di
         if a.get("module") and a.get("module") != "card":
             audio_src_map[(a["module"], a.get("localIndex"))] = a.get("audioSrc", "")
 
-    cards = _card_segs(date)
     # 桥卡装配：card_01（盘前纪要→集合竞价）、card_02（集合竞价→盘面）过渡页已删除，
     # 仅保留 card_00 开场 + card_03（盘面→龙虎榜）+ card_04（龙虎榜→总结展望）。
     MODULE_CARDS = {"pmfp": "card_03", "lhbfp": "card_04"}
     card_order = ["card_00", "card_03", "card_04"]
+    cards = _card_segs(date, card_order)
 
     # 3) 全局装配
     blocks: list[tuple[str, object]] = [("card", card_order[0])]
