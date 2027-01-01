@@ -28,6 +28,41 @@ XFADE = 18       # 三视图交叉淡入（0.6s）
 SETTLE = 6       # 到位后停顿（0.2s）
 TAIL = 45        # 收尾后停留
 
+
+def make_cue_finder(cues: list[dict], audio_frames: int):
+    """按解说顺序在 cue 文本中定位触发词 → 语音窗口相对时间（0-1）。
+
+    支持同一 cue 内多个触发词（如「随后单边下杀，横盘整理后震荡下探」）：
+    从上次命中位置继续查找，并按字符位置在 cue 内线性插值（解说到哪个词、画面就在哪出现）。
+    最后一个 cue 的触发词按 cue 起点揭示，且结果上限 0.93（留足淡入时间，避免刚出现就结束）。
+    找不到返回 None（调用方按叙事位置兜底）。
+    """
+    af = max(1, int(audio_frames))
+    state = {"j": 0, "pos": 0}
+
+    def find(trigger: str) -> float | None:
+        j = state["j"]
+        pos = state["pos"]
+        while j < len(cues):
+            text = cues[j].get("text", "")
+            idx = text.find(trigger, pos if j == state["j"] else 0)
+            if idx >= 0:
+                start = int(cues[j].get("startFrame", 0))
+                end = int(cues[j].get("endFrame", start))
+                if end <= start:
+                    end = int(cues[j + 1].get("startFrame", af)) if j + 1 < len(cues) else af
+                frac = 0.0 if j == len(cues) - 1 else idx / max(1, len(text))
+                state["j"] = j
+                state["pos"] = idx + len(trigger)
+                # 上限 0.93：留足 0.05 淡入时间（画面 reveal 过渡），避免最后一句刚出现就结束
+                return min(0.93, (start + max(1, end - start) * frac) / af)
+            j += 1
+            pos = 0
+        return None
+
+    return find
+
+
 # 指数复盘段（第一部分）：浮层元素 → 解说词触发词（按解说出现顺序）。
 # 揭示时机 = 第一个含触发词的 cue 的 start_frame / audio_frames（与 segProgress 对齐），
 # 实现「解说到哪、对应文字就在哪出现，已出现的保留」。
@@ -51,23 +86,15 @@ def assign_index_reveals(cues: list[dict], audio_frames: int, n_waves: int) -> t
     返回 (wave_reveals, kp_reveals, shape_reveal)。
     用游标保证单调递增；触发词未命中时按叙事位置在 [0.06, 0.90] 均分兜底。
     """
-    def first_cue(trigger: str, start: int):
-        for j in range(start, len(cues)):
-            if trigger in cues[j]["text"]:
-                return j, cues[j]["startFrame"] / max(1, audio_frames)
-        return None, None
-
+    find = make_cue_finder(cues, audio_frames)
     waves: list[float | None] = [None] * n_waves
     kps: dict = {}
     shape: float | None = None
-    cursor = 0
     last = 0.0
     total = len(INDEX_REVEAL_ORDER)
     for pos, (kind, key, trigger) in enumerate(INDEX_REVEAL_ORDER):
-        j, t = first_cue(trigger, cursor)
-        if t is not None:
-            cursor = j + 1
-        else:
+        t = find(trigger)
+        if t is None:
             t = 0.06 + (0.90 - 0.06) * (pos / max(1, total))
         t = max(t, last)  # 保证单调递增
         if kind == "wave" and 0 <= key < n_waves:
@@ -82,40 +109,42 @@ def assign_index_reveals(cues: list[dict], audio_frames: int, n_waves: int) -> t
 
 # 共振复盘段（第二部分）：浮层元素 → 解说词触发词（按解说出现顺序）。
 # 揭示时机 = 第一个含触发词的 cue 的 start_frame / audio_frames（与 segProgress 对齐）。
-# ("strong"/"weak", 板块下标, 触发词)。
-RESONANCE_REVEAL_TRIGGERS = [
-    ("strong", 0, "稀土永磁"),
-    ("strong", 1, "电池"),
-    ("strong", 2, "大金融"),
-    ("weak", 0, "机器人"),
-    ("weak", 1, "半导体"),
-    ("weak", 2, "AI应用"),
-    ("weak", 3, "房地产"),
-]
+# 顺序**数据驱动**（views.monitor.resonance.strong/weak 的板块名）：("strong"/"weak", 板块下标, 触发词)。
+def resonance_trigger(name: str) -> str:
+    """板块名 → 解说触发词：取 '/' 前主名，去掉「概念/板块/行业」后缀（如 机器人概念→机器人）。"""
+    base = (name or "").split("/")[0].strip()
+    for suf in ("概念", "板块", "行业"):
+        if base.endswith(suf) and len(base) > len(suf) + 1:
+            base = base[:-len(suf)]
+    return base
 
 
-def assign_resonance_reveals(cues: list[dict], audio_frames: int) -> tuple[dict, dict]:
+def build_resonance_order(views: dict) -> list[tuple]:
+    res = (views.get("monitor", {}) or {}).get("resonance") or {}
+    order = []
+    for side in ("strong", "weak"):
+        for i, item in enumerate(res.get(side) or []):
+            trig = resonance_trigger(item.get("name", ""))
+            if trig:
+                order.append((side, i, trig))
+    return order
+
+
+def assign_resonance_reveals(cues: list[dict], audio_frames: int,
+                             order: list[tuple]) -> tuple[dict, dict]:
     """按解说词 cue 给强/弱势板块卡分配揭示时机（0-1，相对该段语音窗口）。
 
     返回 (strong_reveals: {idx: t}, weak_reveals: {idx: t})。
     用游标保证单调递增；触发词未命中时按叙事位置在 [0.06, 0.92] 均分兜底。
     """
-    def first_cue(trigger: str, start: int):
-        for j in range(start, len(cues)):
-            if trigger in cues[j]["text"]:
-                return j, cues[j]["startFrame"] / max(1, audio_frames)
-        return None, None
-
+    find = make_cue_finder(cues, audio_frames)
     strong: dict = {}
     weak: dict = {}
-    cursor = 0
     last = 0.0
-    total = len(RESONANCE_REVEAL_TRIGGERS)
-    for pos, (side, idx, trigger) in enumerate(RESONANCE_REVEAL_TRIGGERS):
-        j, t = first_cue(trigger, cursor)
-        if t is not None:
-            cursor = j + 1
-        else:
+    total = len(order)
+    for pos, (side, idx, trigger) in enumerate(order):
+        t = find(trigger)
+        if t is None:
             t = 0.06 + (0.92 - 0.06) * (pos / max(1, total))
         t = max(t, last)  # 保证单调递增
         (strong if side == "strong" else weak)[idx] = t
@@ -149,23 +178,15 @@ def assign_logic_reveals(cues: list[dict], audio_frames: int) -> tuple[dict, dic
     用游标保证单调递增：5 条盘中新闻 → 两幕切换点 → 6 个逻辑链节点。
     触发词未命中时按叙事位置在 [0.06, 0.92] 均分兜底。
     """
-    def first_cue(trigger: str, start: int):
-        for j in range(start, len(cues)):
-            if trigger in cues[j]["text"]:
-                return j, cues[j]["startFrame"] / max(1, audio_frames)
-        return None, None
-
+    find = make_cue_finder(cues, audio_frames)
     news: dict = {}
     chain: dict = {}
     split: float | None = None
-    cursor = 0
     last = 0.0
     total = len(LOGIC_REVEAL_ORDER)
     for pos, (kind, key, trigger) in enumerate(LOGIC_REVEAL_ORDER):
-        j, t = first_cue(trigger, cursor)
-        if t is not None:
-            cursor = j + 1
-        else:
+        t = find(trigger)
+        if t is None:
             t = 0.06 + (0.92 - 0.06) * (pos / max(1, total))
         t = max(t, last)  # 保证单调递增
         if kind == "news":
@@ -206,22 +227,14 @@ def assign_board_reveals(cues: list[dict], audio_frames: int,
     用游标保证单调递增（板块先、其后逐只个股）；触发词未命中时按叙事位置在
     [0.06, 0.92] 均分兜底。
     """
-    def first_cue(trigger: str, start: int):
-        for j in range(start, len(cues)):
-            if trigger in cues[j]["text"]:
-                return j, cues[j]["startFrame"] / max(1, audio_frames)
-        return None, None
-
+    find = make_cue_finder(cues, audio_frames)
     board_start: dict = {}
     stock_reveal: dict = {}
-    cursor = 0
     last = 0.0
     total = len(order)
     for pos, (kind, bi, trigger) in enumerate(order):
-        j, t = first_cue(trigger, cursor)
-        if t is not None:
-            cursor = j + 1
-        else:
+        t = find(trigger)
+        if t is None:
             t = 0.06 + (0.92 - 0.06) * (pos / max(1, total))
         t = max(t, last)  # 保证单调递增
         if kind == "board":
@@ -234,52 +247,51 @@ def assign_board_reveals(cues: list[dict], audio_frames: int,
 
 # 连板复盘段（第五部分，shpan.txt「四、连板股表现分析」）：连板速览卡 → 各板行 →
 # 被点名个股（按解说词叙述顺序）。("item"/"row"/"stock", key, 触发词)。
-# 触发词 None = 复用上一项时机（同一 cue 同时揭示，如「连板高度抬到4板」同时点
-# 3进4 行与速览卡「连板高度」）。
-LADDER_REVEAL_ORDER = [
-    ("item", "streak", "连板家数"),
-    ("row", "3进4", "连板高度"),
-    ("item", "height", None),
-    ("row", "2进3", "三板"),
-    ("row", "1进2", "二板"),
-    ("row", "首板", "首板封板率"),
-    ("item", "sealRate", None),
-    ("item", "failDown", "断板"),
-    ("stock", "首开股份", "首开股份"),
-    ("stock", "奋达科技", "奋达科技"),
-    ("stock", "凯迪股份", "凯迪股份"),
-    ("stock", "香山股份", "香山股份"),
-    ("stock", "中重科技", "中重科技"),
-]
+# 顺序**数据驱动**（views.jinji.ladder）：速览卡项按 streak→height→sealRate→failDown，
+# 各板行按晋级阶段（3进4→四板 / 2进3→三板 / 1进2→二板 / 首板），
+# 最后逐只晋级未成反遭跌停个股（个股名 = 触发词）。
+_STAGE_TRIGGER = {"3进4": "四板", "2进3": "三板", "1进2": "二板", "首板": "首板"}
 
 
-def assign_ladder_reveals(cues: list[dict], audio_frames: int) -> tuple[dict, dict, dict]:
+def build_ladder_order(ladder: dict) -> list[tuple]:
+    order: list[tuple] = [
+        ("item", "streak", "连板家数"),
+        ("item", "height", "连板高度"),
+    ]
+    for r in ladder.get("rows") or []:
+        stage = r.get("stage", "")
+        if stage:
+            order.append(("row", stage, _STAGE_TRIGGER.get(stage, stage)))
+    order += [
+        ("item", "sealRate", "封板率"),
+        ("item", "failDown", "跌停"),
+    ]
+    for s in ladder.get("stocks") or []:
+        if s.get("kind") == "failDown" and s.get("name"):
+            order.append(("stock", s["name"], s["name"]))
+    return order
+
+
+def assign_ladder_reveals(cues: list[dict], audio_frames: int,
+                          order: list[tuple]) -> tuple[dict, dict, dict]:
     """按解说词 cue 给连板复盘段分配揭示时机（0-1，相对该段语音窗口）。
 
     返回 (item_reveal: {key: t}, row_reveal: {stage: t}, stock_reveal: {name: t})。
     用游标保证单调递增（速览卡项 → 各板行 → 晋级失败跌停个股逐只）；
     触发词未命中时按叙事位置在 [0.06, 0.92] 均分兜底。
     """
-    def first_cue(trigger: str, start: int):
-        for j in range(start, len(cues)):
-            if trigger in cues[j]["text"]:
-                return j, cues[j]["startFrame"] / max(1, audio_frames)
-        return None, None
-
+    find = make_cue_finder(cues, audio_frames)
     item_reveal: dict = {}
     row_reveal: dict = {}
     stock_reveal: dict = {}
-    cursor = 0
     last = 0.0
-    total = len(LADDER_REVEAL_ORDER)
-    for pos, (kind, key, trigger) in enumerate(LADDER_REVEAL_ORDER):
+    total = len(order)
+    for pos, (kind, key, trigger) in enumerate(order):
         if trigger is None:
             t = last  # 与上一项同 cue 同时揭示
         else:
-            j, t = first_cue(trigger, cursor)
-            if t is not None:
-                cursor = j + 1
-            else:
+            t = find(trigger)
+            if t is None:
                 t = 0.06 + (0.92 - 0.06) * (pos / max(1, total))
             t = max(t, last)
         if kind == "item":
@@ -392,7 +404,10 @@ def main() -> int:
             res_views = views.get("monitor", {}).get("resonance") or {}
             if not res_views.get("strong") and not res_views.get("weak"):
                 continue
-            strong, weak = assign_resonance_reveals(seg["cues"], seg["audioFrames"])
+            res_order = build_resonance_order(views)
+            if not res_order:
+                continue
+            strong, weak = assign_resonance_reveals(seg["cues"], seg["audioFrames"], res_order)
             for i, r in strong.items():
                 if i < len(res_views.get("strong", [])):
                     res_views["strong"][i]["reveal"] = round(r, 4)
@@ -434,7 +449,7 @@ def main() -> int:
             if not ladder.get("rows"):
                 continue
             item_reveal, row_reveal, stock_reveal = assign_ladder_reveals(
-                seg["cues"], seg["audioFrames"])
+                seg["cues"], seg["audioFrames"], build_ladder_order(ladder))
             for k, t in item_reveal.items():
                 for it in ladder.get("summary", {}).get("items", []):
                     if it.get("key") == k:

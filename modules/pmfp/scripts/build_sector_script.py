@@ -4,7 +4,7 @@
 用法:
     python scripts/build_sector_script.py --date 20261225            # v2 确定性，生成并打印
     python scripts/build_sector_script.py --date 20261225 --tier2    # v2 叠加 LLM 编辑层（只填定性/催化/总评）
-    python scripts/build_sector_script.py --date 20261225 --write    # 写回 script.json 的 sections[3]
+    python scripts/build_sector_script.py --date 20261225 --write    # 写回 script.json 中 kind=='sector' 的段
 
 v2 增强（确定性，无 LLM）：
     - 昨日对比：昨日归档某板块涨停家数 → 断崖式兑现（昨多今少+跌停）/ 放量走强（今多于昨）。
@@ -318,12 +318,13 @@ def main() -> int:
             raise SystemExit('[sector] 缺 script.json：先跑 generate_script（或 run_daily --script）')
         script = load_json(sp)
         sections = script.get('sections', [])
-        if len(sections) < 4:
-            raise SystemExit('[sector] script.json sections 不足 4 段')
-        old = sections[3]['narration']
-        sections[3]['narration'] = narration
+        idx = next((i for i, sec in enumerate(sections) if sec.get('kind') == 'sector'), None)
+        if idx is None:
+            raise SystemExit('[sector] script.json 中找不到 kind=="sector" 的段')
+        old = sections[idx]['narration']
+        sections[idx]['narration'] = narration
         write_json(sp, script)
-        print(f'[sector] 已写回 {sp} sections[3]（原 {len(old)} 字 → {len(narration)} 字）')
+        print(f'[sector] 已写回 {sp} sections[{idx}]（原 {len(old)} 字 → {len(narration)} 字）')
     return 0
 
 

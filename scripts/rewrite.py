@@ -6,7 +6,7 @@
 
 流程:
     1. 对五模块 script.json 的 opening/sections/closing 逐段：
-       - 先做确定性规则（去禁用词、修正基线冲突、pmfp 盘中措辞、标题错字）；
+       - 先做确定性规则（去禁用词、修正基线冲突、标题错字）；
        - LLM 改写（复盘视角、去口语、保留事实数字与揭示触发词、注入 A 级催化回声）；
        - 结果 scrubbed（清洗禁用词）后写回 script.json；
        - 同步 audio_manifest.json：narration/cues 重置、text_hash=""（强制重生成 TTS）。
@@ -61,7 +61,63 @@ REQUIRED_TRIGGERS = {
     ("zjzhw", "kline"): ("上证指数",),
     ("zjzhw", "outlook"): ("后市资金结构", "短线策略", "中线策略"),
     ("zjzhw", "closing"): ("综合来看", "今天的复盘就到这里"),
+    # pmfp（盘面复盘）各段揭示触发词：与 build_timeline.py 的 cue 对齐保持一致
+    ("pmfp", "index"): ("开盘", "最高", "下杀", "横盘", "下探", "最低", "托盘", "回落", "形态定性"),
+    ("pmfp", "news"): ("人民日报", "台积电", "丰田", "财政部", "欧线集运", "核心逻辑链",
+                       "冲高诱多", "获利盘", "杀跌", "探底", "宽基", "回落"),
 }
+
+
+def _pmfp_views(date: str) -> dict:
+    try:
+        return read_json(module_data_dir("pmfp", date) / "views.json") or {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def pmfp_required_triggers(date: str, kind: str) -> tuple[str, ...]:
+    """pmfp 段揭示触发词（数据驱动：共振板块名 / 板块复盘板块+点名个股 / 连板阶段+跌停个股）。"""
+    if kind == "resonance":
+        res = ((_pmfp_views(date).get("monitor") or {}).get("resonance") or {})
+        out = []
+        for side in ("strong", "weak"):
+            for item in res.get(side) or []:
+                base = str(item.get("name", "")).split("/")[0].strip()
+                for suf in ("概念", "板块", "行业"):
+                    if base.endswith(suf) and len(base) > len(suf) + 1:
+                        base = base[:-len(suf)]
+                if base:
+                    out.append(base)
+        return tuple(out) or ("稀土永磁", "电池", "大金融", "机器人", "半导体", "AI应用", "房地产")
+    if kind == "sector":
+        boards = ((_pmfp_views(date).get("monitor") or {}).get("boards") or [])
+        out = []
+        for bd in boards:
+            if bd.get("plate"):
+                out.append(str(bd["plate"]))
+            for st in bd.get("selected") or []:
+                if st.get("name"):
+                    out.append(str(st["name"]))
+        return tuple(out)
+    if kind == "ladder":
+        ladder = ((_pmfp_views(date).get("jinji") or {}).get("ladder") or {})
+        out = ["连板家数", "连板高度"]
+        for r in ladder.get("rows") or []:
+            out.append({"3进4": "四板", "2进3": "三板", "1进2": "二板", "首板": "首板"}
+                       .get(r.get("stage"), str(r.get("stage", ""))))
+        out += ["首板封板率", "跌停"]
+        out += [str(s["name"]) for s in ladder.get("stocks") or []
+                if s.get("kind") == "failDown" and s.get("name")]
+        return tuple(out)
+    return ()
+
+
+def required_triggers(date: str, module: str, kind: str) -> tuple[str, ...]:
+    if module == "pmfp":
+        dyn = pmfp_required_triggers(date, kind)
+        if dyn:
+            return dyn
+    return REQUIRED_TRIGGERS.get((module, kind), ())
 
 # 全片最后一句固定收束语（用户要求：仅在最后部分解说完后保留「复盘完毕」提示，
 # 并在解说词中增加「今天的复盘就到这里。」）
@@ -92,11 +148,11 @@ def hit_forbidden(text: str) -> list[str]:
 
 
 def deterministic_fix(text: str, module: str, kind: str) -> str:
-    """确定性规则：基线冲突、pmfp 盘中措辞、标题错字、去口语。"""
+    """确定性规则：基线冲突、标题错字、去口语。"""
     for a, b in _BASELINE_FIX:
         text = text.replace(a, b)
-    if module == "pmfp" and kind in ("index", "timeaxis", "sector"):
-        text = text.replace("全天最高", "盘中高点").replace("全天最低", "盘中低点")
+    # 注：pmfp 指数复盘素材为 panzh.txt「一、上证指数」，原文即「全天最高点/全天最低点」，
+    # 不再做「全天最高→盘中高点」替换（否则与画面卡片/解说触发词不一致）。
     # 去明显口语（仅词，不破坏数字）
     for w in _COLLOQUIAL:
         text = text.replace(w, "")
@@ -333,7 +389,7 @@ def rewrite_module(module: str, date: str, facts: dict, links: dict, *, use_llm:
     results: list[dict] = []
 
     for kp, text, meta in slots:
-        req = REQUIRED_TRIGGERS.get((module, meta["kind"]), ())
+        req = required_triggers(date, module, meta["kind"])
         th = sha256_text(text)
         key = sha256_text(f"{th}|{facts_digest}|{links_digest}")[:12]
         cache = data_dir(date) / "cache" / f"rewrite_{module}_{key}.json"

@@ -199,6 +199,13 @@ export const JinjiView: React.FC<JinjiViewProps> = ({ data, focus, progress = 1 
           {ladder.summary.items.map((it) => {
             const op = reveal(it.reveal ?? 1);
             if (op <= 0) return null;
+            // 播报到该项时高亮（琥珀色；晋级失败跌停用橙色），已揭示的保留
+            const hl = it.key === 'failDown'
+              ? `rgba(255,153,0,${0.16 * op})`
+              : `rgba(245,158,11,${0.16 * op})`;
+            const edge = it.key === 'failDown'
+              ? `rgba(255,153,0,${0.9 * op})`
+              : `rgba(245,158,11,${0.9 * op})`;
             return (
               <div
                 key={it.key}
@@ -207,8 +214,12 @@ export const JinjiView: React.FC<JinjiViewProps> = ({ data, focus, progress = 1 
                   alignItems: 'baseline',
                   justifyContent: 'space-between',
                   gap: 8,
-                  padding: '4px 0',
+                  padding: '4px 6px',
+                  marginTop: 2,
                   borderTop: '1px solid #f1f5f9',
+                  borderRadius: 5,
+                  background: hl,
+                  boxShadow: `inset 3px 0 0 ${edge}`,
                   opacity: op,
                 }}
               >

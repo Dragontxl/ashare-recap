@@ -1007,7 +1007,7 @@ const ResonanceOverlay: React.FC<{
     items: MonitorSectorCard[],
     left: boolean,
   ) => {
-    const PANEL_W = 288;
+    const PANEL_W = 300;
     const HEAD_REVEAL = 0.02;
     const headOp = reveal(HEAD_REVEAL);
     return (
@@ -1018,6 +1018,12 @@ const ResonanceOverlay: React.FC<{
           ...(left ? { left: 10 } : { right: 10 }),
           width: PANEL_W,
           maxHeight: box.h - 20,
+          boxSizing: 'border-box',
+          padding: '8px 8px 10px',
+          background: 'rgba(255,255,255,0.84)',
+          border: '1px solid rgba(0,0,0,0.06)',
+          borderRadius: 10,
+          boxShadow: '0 4px 16px rgba(0,0,0,0.08)',
           display: 'flex',
           flexDirection: 'column',
           gap: 8,
@@ -1235,7 +1241,7 @@ const IndexOverlay: React.FC<{
                 <span style={{ fontSize: 13, fontWeight: 700, color: '#ffffffdd' }}>{w.time}</span>
               </div>
             ) : null}
-            {/* 宽波段：时段标在色带正下方 */}
+            {/* 宽波段：时段（及起止点位）标在色带正下方 */}
             {!isNarrow ? (
               <div
                 style={{
@@ -1243,15 +1249,20 @@ const IndexOverlay: React.FC<{
                   left: (xs + xe) / 2,
                   top: CHIP_TOP + CHIP_H + 4,
                   transform: 'translateX(-50%)',
-                  fontSize: 14,
-                  fontWeight: 700,
-                  color: '#444',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
                   lineHeight: 1.2,
                   whiteSpace: 'nowrap',
                   opacity: op,
                 }}
               >
-                {w.time}
+                <span style={{ fontSize: 14, fontWeight: 700, color: '#444' }}>{w.time}</span>
+                {width >= 200 && w.range ? (
+                  <span style={{ fontSize: 12.5, fontWeight: 600, color: '#666', marginTop: 1 }}>
+                    {w.range}
+                  </span>
+                ) : null}
               </div>
             ) : null}
           </React.Fragment>

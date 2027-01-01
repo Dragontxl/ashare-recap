@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
-"""为盘面复盘生成 9 段口语化解说词（开场 + 7 板块 + 收尾），含视图 focus 与硬约束校验。
+"""为盘面复盘生成口语化解说词（7 个复盘部分 + 收尾），含视图 focus 与硬约束校验。
 
-段定义（固定）：开场 + 总体数据/指数/消息/共振/板块/连板/个股 + 收尾。
+段定义（固定，第一部分直接指数复盘）：
+  指数复盘 → 共振复盘 → 消息逻辑复盘 → 板块复盘 → 连板复盘 → 个股复盘 → 总体数据复盘 + 收尾。
 每段 source 从 盘中表现(panzh.txt) / 收盘分析(shpan.txt) 对应章节抽取，
 narration 只能使用该 source 的数字与事实（check_numbers 逐字校验）。
+各段必须按顺序包含「画面揭示触发词」（must），保证 build_timeline 的 cue 对齐。
+板块复盘段最终由 build_sector_script.py 数据驱动生成（选板块/选个股），此处也会用其确定性结果覆盖。
 
 用法: python scripts/generate_script.py --date 20261225 [--force]
 """
@@ -13,7 +16,7 @@ import argparse
 import json
 import re
 
-from common import agnes_chat, cfg, data_dir, extract_json_object, normalize_date, setup_stdio, write_json
+from common import agnes_chat, cfg, data_dir, extract_json_object, normalize_date, read_json, setup_stdio, write_json
 
 ADVICE_WORDS = [
     "建议买入", "建议卖出", "建议关注", "建议加仓", "建议减仓", "建议持有", "建议配置",
@@ -75,37 +78,115 @@ def find_tone_words(text: str) -> list[str]:
     masked = _TONE_PROTECT_RE.sub(_prot, text)
     return [ch for ch in masked if ch in TONE_WORDS]
 
-# 每段：kind/title/view/focus/无涨跌段的百分比上限 + 内容提示（对齐解说与视图）
+
+# 每段：kind/title/view/focus/素材/字数范围/百分比上限/内容提示/must（画面揭示触发词，按顺序）。
 SECTIONS_DEF = [
-    {"kind": "opening", "title": "今日盘面概览", "view": "timeaxis",
-     "focus": {"mode": "full"}, "src": [("s", 1), ("s", 2)], "max_pct": 2,
-     "hint": "只讲盘面定性：上证指数点位与涨跌幅、涨跌比、跌停家数、炸板率、恐慌情绪。"},
-    {"kind": "overall", "title": "总体数据复盘", "view": "yidong",
-     "focus": {"mode": "stats"}, "src": [("s", 1)], "max_pct": 1,
-     "hint": "讲核心数据表：上涨家数、涨跌比、涨停、跌停、炸板率、连板家数、成交额（含昨日对比与评价）。"},
-    {"kind": "index", "title": "指数复盘", "view": "timeaxis",
-     "focus": {"mode": "zoom", "zoom": "wave4"}, "src": [("p", 1), ("s", 2)],
-     "hint": "讲上证指数日内：开盘/最高/最低/收盘、冲高回落形态、反包、压力位与支撑位；不要讲个股。"},
-    {"kind": "news", "title": "消息逻辑复盘", "view": "timeaxis",
-     "focus": {"mode": "news"}, "src": [("p", 4)],
-     "hint": "讲盘中新闻/消息催化：按时间顺序说新闻标题与影响（政策、产业消息、资金动向），不要讲个股涨停跌停细节。"},
-    {"kind": "resonance", "title": "共振复盘", "view": "yidong",
-     "focus": {"mode": "legend", "legend": "concept"}, "src": [("p", 2)],
-     "hint": "讲板块联动共振：共振上涨板块（稀土、电池、大金融等）与共振杀跌板块（机器人、芯片、AI应用、地产等）的对比；不要讲日内波段时间点。"},
-    {"kind": "sector", "title": "板块复盘", "view": "jinji",
-     "focus": {"mode": "sector"}, "src": [("s", 3)], "max_pct": 0,
-     "hint": "讲热点板块梯队：板块排名、涨停数、连板高度、持续性评级；可提代表个股名字，但不念个股涨跌幅。"},
-    {"kind": "ladder", "title": "连板复盘", "view": "jinji",
-     "focus": {"mode": "ladder"}, "src": [("s", 4)], "max_pct": 0,
-     "hint": "讲连板结构：最高板、各高度家数、断层、赚钱效应评级；不念个股涨跌幅。"},
-    {"kind": "movers", "title": "个股复盘", "view": "yidong",
-     "focus": {"mode": "sort", "sort": "board"}, "src": [("p", 3)], "max_pct": 0,
-     "hint": "讲异动个股：连板/跌停/20cm/炸板个股及所属方向，可提名字与方向词，不念个股涨跌幅百分比。"},
-    {"kind": "closing", "title": "收尾", "view": "timeaxis",
-     "focus": {"mode": "close"}, "src": [("s", 5), ("p", 5)],
-     "hint": "只讲风险提示：跌停家数、炸板率、涨跌比、放量杀跌、高位退潮；不给方向、不给操作建议。"},
+    {
+        "kind": "index", "title": "指数复盘", "view": "timeaxis", "focus": {"mode": "index"},
+        "src": [("p", 1)], "min_len": 60, "max_len": 180, "max_pct": 1,
+        "hint": (
+            "第一部分·指数复盘。素材只用 panzh.txt「一、上证指数日内波段与形态分析」。"
+            "按时间顺序讲：开盘价、早盘冲高到全天最高点、随后单边下杀、弱势横盘、午后震荡下探、"
+            "砸出全天最低点、宽基ETF托盘反抽、尾盘跟风不足回落，最后报收盘点位3557.74与涨跌幅；"
+            "关键点位量能要报最高点与最低点的量比（可带该分钟成交额）；最后说上证指数的形态定性。"
+            "必须依次出现这些触发词：开盘、最高、下杀、横盘、下探、最低、托盘、回落、形态定性。"
+            "不要讲个股，不要提深证成指/创业板指/科创50等其它指数，不要讲龙虎榜、涨停跌停家数、压力位支撑位。"
+        ),
+        "must": ["开盘", "最高", "下杀", "横盘", "下探", "最低", "托盘", "回落", "形态定性"],
+        "must_re": [r"收[^\d]{0,4}3557\.74"],
+    },
+    {
+        "kind": "resonance", "title": "共振复盘", "view": "timeaxis", "focus": {"mode": "resonance"},
+        "src": [("p", 2)], "min_len": 60, "max_len": 220, "max_pct": 1,
+        "hint": (
+            "第二部分·共振复盘。素材为 panzh.txt「二、板块轮动与指数联动分析」。"
+            "只讲强势板块（稀土永磁、电池、大金融）与弱势板块（机器人、半导体、AI应用、房地产）和指数的联动对比。"
+            "必须提炼精简：不要照念素材原文，不要罗列素材里的个股名单，每个板块一句话说清联动方向和原因即可。"
+            "必须依次出现这些触发词：稀土永磁、电池、大金融、机器人、半导体、AI应用、房地产。"
+            "不要讲日内波段时间点。"
+        ),
+        "must": ["稀土永磁", "电池", "大金融", "机器人", "半导体", "AI应用", "房地产"],
+    },
+    {
+        "kind": "news", "title": "消息逻辑复盘", "view": "timeaxis", "focus": {"mode": "logic"},
+        "src": [("p", 4), ("p", 5)], "min_len": 80, "max_len": 280, "max_pct": 3,
+        "hint": (
+            "第三部分·消息逻辑复盘。素材为 panzh.txt「四、盘中新闻」和「五、全天总结」。"
+            "先用口语报时按时间顺序播报 5 条盘中新闻，每条必须包含：时间 + 主体 + 新闻要点 + 对市场的影响"
+            "（人民日报→科技硬件获利回吐压力；台积电→A股芯片跟涨乏力；丰田→固态电池/电池链逆势走强；"
+            "财政部→大金融高股息红利托底；欧线集运→航运周期情绪承压），影响用简短口语说，不要照念原文。"
+            "必须依次出现：人民日报、台积电、丰田、财政部、欧线集运；"
+            "然后说一句“核心逻辑链”，按链路顺序讲 6 个节点：冲高诱多、高位获利盘抛售、地产科技链杀跌、"
+            "指数加速探底、宽基ETF爆量接盘、尾盘跟风不足回落。"
+            "必须依次出现这些触发词：人民日报、台积电、丰田、财政部、欧线集运、核心逻辑链、"
+            "冲高诱多、获利盘、杀跌、探底、宽基、回落。"
+            "新闻里的百分比最多念 3 个（如 97%、7%），不要念 5%-10% 这种区间。不要讲个股涨停跌停细节。"
+        ),
+        "must": ["人民日报", "台积电", "丰田", "财政部", "欧线集运", "核心逻辑链",
+                 "冲高诱多", "获利盘", "杀跌", "探底", "宽基", "回落"],
+        "must_re": [
+            r"人民日报[^。]{0,40}(?:获利回吐|自主可控|科技硬件|科技股|压力)",
+            r"台积电[^。]{0,40}(?:跟涨乏力|芯片|半导体|算力)",
+            r"丰田[^。]{0,40}(?:固态电池|电池链|电池)",
+            r"财政部[^。]{0,40}(?:红利|大金融|蓝筹|托底|高股息)",
+            r"欧线集运[^。]{0,40}(?:航运|周期|承压)",
+        ],
+    },
+    {
+        "kind": "sector", "title": "板块复盘", "view": "timeaxis", "focus": {"mode": "board"},
+        "src": [("s", 3)], "min_len": 60, "max_len": 500, "max_pct": 0,
+        "hint": (
+            "第四部分·板块复盘。最终由数据脚本 build_sector_script 按规则一/规则二数据驱动生成"
+            "（选板块、选点名个股），此处写简短概述即可，后续会被覆盖。"
+            "可提板块名与代表个股名，不念个股涨跌幅百分比，不提投资建议。"
+        ),
+        "must": [],
+    },
+    {
+        "kind": "ladder", "title": "连板复盘", "view": "jinji", "focus": {"mode": "ladder"},
+        "src": [("s", 4)], "min_len": 80, "max_len": 300, "max_pct": 1,
+        "hint": (
+            "第五部分·连板复盘。素材为 shpan.txt「四、连板股表现分析」+ 涨停晋级标签源数据（见素材末尾）。"
+            "必须按顺序讲到：连板家数*家、较昨日减少/增加*家、连板高度*板、各板家数（四板*家、三板*家、二板*家、首板*家）、"
+            "首板封板率*%（必须照抄素材数字并带百分号，例如首板封板率59%）、晋级未成反遭跌停*家，"
+            "并把晋级未成反遭跌停的个股逐只点名播报。"
+            "必须依次出现这些触发词：连板家数、连板高度、四板、三板、二板、首板、首板封板率、跌停、"
+            "首开股份、奋达科技、凯迪股份、香山股份、中重科技。"
+            "可提晋级成功个股名，但不念任何个股涨跌幅百分比。"
+        ),
+        "must": ["连板家数", "连板高度", "四板", "三板", "二板", "首板", "首板封板率", "跌停",
+                 "首开股份", "奋达科技", "凯迪股份", "香山股份", "中重科技"],
+        "must_re": [
+            r"连板家数\d+家",
+            r"较昨日(?:减少|增加)\d+家",
+            r"连板高度[^\d]{0,6}\d+板",
+            r"首板封板率\d+%",
+            r"跌停[^0-9]{0,6}\d+[家只]",
+        ],
+    },
+    {
+        "kind": "movers", "title": "个股复盘", "view": "yidong", "focus": {"mode": "sort", "sort": "board"},
+        "src": [("p", 3)], "min_len": 60, "max_len": 160, "max_pct": 0,
+        "hint": "讲异动个股：连板/跌停/20cm/炸板个股及所属方向，可提名字与方向词，不念个股涨跌幅百分比。",
+        "must": [],
+    },
+    {
+        "kind": "overall", "title": "总体数据复盘", "view": "yidong", "focus": {"mode": "stats"},
+        "src": [("s", 1)], "min_len": 60, "max_len": 160, "max_pct": 1,
+        "hint": "讲核心数据表：上涨家数、涨跌比、涨停、跌停、炸板率、连板家数、成交额（含昨日对比与评价）。",
+        "must": [],
+    },
 ]
+
+CLOSING_DEF = {
+    "kind": "closing", "title": "收尾", "view": "timeaxis", "focus": {"mode": "close"},
+    "src": [("s", 5)], "min_len": 60, "max_len": 160, "max_pct": 1,
+    "hint": "只讲风险提示：跌停家数、炸板率、涨跌比、放量杀跌、高位退潮；不给方向、不给操作建议。",
+    "must": [],
+}
+
 CN_NUM = "一二三四五六七八九十"
+_STAGE_CN = {"3进4": "四板", "2进3": "三板", "1进2": "二板", "首板": "首板"}
 
 
 def split_blocks(text: str) -> list[tuple[int, str]]:
@@ -129,15 +210,60 @@ def split_blocks(text: str) -> list[tuple[int, str]]:
     return out
 
 
+def ladder_facts(date: str) -> str:
+    """涨停晋级标签源数据 → 连板复盘段补充素材（供 LLM 与数字溯源使用）。"""
+    try:
+        views = read_json(data_dir(date) / "views.json")
+    except Exception:  # noqa: BLE001
+        return ""
+    ladder = (views.get("jinji") or {}).get("ladder") or {}
+    items = {it.get("key"): it for it in ((ladder.get("summary") or {}).get("items") or [])}
+    rows = ladder.get("rows") or []
+    stocks = ladder.get("stocks") or []
+    if not items and not rows:
+        return ""
+    lines = ["涨停晋级标签源数据："]
+    streak = items.get("streak")
+    if streak:
+        lines.append(f"- 连板家数{streak.get('value', '')}，较昨日（{streak.get('note', '')}）")
+    height = items.get("height")
+    if height:
+        lines.append(f"- 连板高度{height.get('value', '')}（{height.get('note', '')}）")
+    for r in rows:
+        stage = r.get("stage", "")
+        lines.append(f"- {_STAGE_CN.get(stage, stage)}{r.get('count', '')}家")
+    seal = items.get("sealRate")
+    if seal:
+        lines.append(f"- 首板封板率{seal.get('value', '')}")
+    fd = items.get("failDown")
+    fd_names = [s.get("name", "") for s in stocks if s.get("kind") == "failDown"]
+    if fd:
+        lines.append(f"- 晋级未成反遭跌停{fd.get('value', '')}：{'、'.join(n for n in fd_names if n)}")
+    adv_names = [s.get("name", "") for s in stocks if s.get("kind") == "advance"]
+    if adv_names:
+        lines.append(f"- 晋级成功个股：{'、'.join(adv_names)}")
+    return "\n".join(lines)
+
+
 def build_sources(date: str) -> list[dict[str, str]]:
-    """返回与 SECTIONS_DEF 对齐的每段素材文本（排除 shpan 六、明日展望）。"""
+    """返回与 SECTIONS_DEF/CLOSING_DEF 对齐的每段素材文本（排除 shpan 六、明日展望）。"""
     d = data_dir(date)
     pan = split_blocks((d / "panzh.txt").read_text(encoding="utf-8"))
     sha = split_blocks((d / "shpan.txt").read_text(encoding="utf-8"))
     bank = {"p": pan, "s": sha}
+    # split_blocks 的章节序号：一→1、二→2…（前言块为 0）；按序号精确取块
+    by_no = {
+        tag: {no: text for no, text in blocks}
+        for tag, blocks in bank.items()
+    }
+    defs = SECTIONS_DEF + [CLOSING_DEF]
     sources: list[dict[str, str]] = []
-    for sdef in SECTIONS_DEF:
-        parts = [bank[tag][idx - 1][1] for tag, idx in sdef["src"] if (tag, idx - 1) in bank or True]
+    for sdef in defs:
+        parts = [by_no[tag].get(idx, "") for tag, idx in sdef["src"]]
+        if sdef["kind"] == "ladder":
+            facts = ladder_facts(date)
+            if facts:
+                parts.append(facts)
         sources.append({"text": "\n\n".join(parts), "view": sdef["view"], "focus": sdef["focus"]})
     return sources
 
@@ -158,8 +284,8 @@ def check_numbers(narration: str, source: str, global_source: str) -> tuple[list
 
 # 市场层面指标（炸板率/涨停占比等），不是个股涨跌幅，允许在任意段口播
 MARKET_PCT = re.compile(
-    r"(?:炸板率|涨停占比|跌停占比|涨幅|跌幅)[^0-9]{0,4}\d+(?:\.\d+)?%"
-    r"|\d+(?:\.\d+)?%[^0-9]{0,4}(?:炸板率|涨停占比|跌停占比)"
+    r"(?:炸板率|封板率|晋级率|连板率|涨停占比|跌停占比|涨幅|跌幅)[^0-9]{0,4}\d+(?:\.\d+)?%"
+    r"|\d+(?:\.\d+)?%[^0-9]{0,4}(?:炸板率|封板率|晋级率|连板率|涨停占比|跌停占比)"
 )
 
 
@@ -202,8 +328,34 @@ def check_no_tone(texts: list[str]) -> list[str]:
     return errs
 
 
+def check_triggers(text: str, must: list[str]) -> list[str]:
+    """画面揭示触发词：必须按顺序出现（缺词或顺序不符都返回）。"""
+    cur = 0
+    miss: list[str] = []
+    for t in must:
+        pos = text.find(t, cur)
+        if pos < 0:
+            miss.append(t)
+        else:
+            cur = pos + len(t)
+    return miss
+
+
 def char_len(s: str) -> int:
     return len(re.sub(r"\s+", "", s))
+
+
+def sector_deterministic(date: str) -> str | None:
+    """板块复盘段：数据驱动确定性生成（与 build_sector_script v2 一致，Tier2 由该脚本后置叠加）。"""
+    try:
+        import build_sector_script as bss  # noqa: WPS433
+        d = data_dir(date)
+        views = read_json(d / "views.json")
+        panmian = read_json(d / "panmian.json")
+        return bss.build(views, panmian, bss.load_prev_archive(date), tier2=False)
+    except Exception as e:  # noqa: BLE001
+        print(f"[script] 板块段确定性生成失败（保留 LLM 文本）：{e}", flush=True)
+        return None
 
 
 def main() -> int:
@@ -219,59 +371,76 @@ def main() -> int:
         print(f"[script] 已存在 {script_path}（--force 重生成）")
         return 0
 
+    defs = SECTIONS_DEF + [CLOSING_DEF]
+    n_sec = len(SECTIONS_DEF)
+    n_all = len(defs)
     sources = build_sources(date)
     global_source = (
         (d / "panzh.txt").read_text(encoding="utf-8")
         + "\n"
         + (d / "shpan.txt").read_text(encoding="utf-8")
     )
-    for i, s in enumerate(SECTIONS_DEF):
+    for i, s in enumerate(defs):
         print(f"[script] 段{i} {s['title']} view={s['view']} focus={s['focus']} 素材 {len(sources[i]['text'])} 字", flush=True)
 
     user = (
-        "为一份A股盘面复盘短视频写解说词，共9段：开场 + 7个复盘板块 + 收尾。\n"
+        f"为一份A股盘面复盘短视频写解说词，共{n_all}段：{n_sec} 个复盘部分"
+        "（指数复盘、共振复盘、消息逻辑复盘、板块复盘、连板复盘、个股复盘、总体数据复盘）+ 收尾。"
+        "第一部分直接是上证指数复盘。\n"
         "每段只能使用该段【素材】里出现的数字与事实，数字要照抄原文，不要换算、不要新增。\n"
         "全篇口语化，像跟老股民朋友聊天，不要新闻腔、不要公文化。\n\n"
         + "\n\n".join(
             f"=== 段{i}【{s['title']}】=== 内容提示：{s.get('hint', '')}\n素材：\n{sources[i]['text']}"
-            for i, s in enumerate(SECTIONS_DEF)
+            for i, s in enumerate(defs)
         )
         + "\n\n硬性要求：\n"
-        "- 每段 narration 必须 60—120 个汉字。字数不够就从素材里挑细节补足（时间点/点位/家数/板块名），"
-        "不要凑空话；宁可写到 110 字，不要写 50 字。每段至少 3 个完整短句。\n"
+        "- 每段字数按提示：一般 60—160 个汉字；消息逻辑复盘可到 280 字，连板复盘可到 300 字，共振复盘可到 220 字。"
+        "字数不够就从素材里挑细节补足（时间点/点位/家数/板块名），不要凑空话。\n"
         "- 短句（≤25字一句），少用书面连接词（然而/因此/同时/此外/综上），"
         "少用公文化词（提振/边际/筑底/映射/承压/偏好/利好/预期/托底/情绪面修复），"
-        "可用\"咱们/你注意/先看看/说白了/其实/不过\"。\n"
+        "可用\"咱们/你注意/先看看/说白了/不过\"，避免口语填充词（其实/然后/这个/的话/就是说/基本上/就是）。\n"
         "- 禁止\"其一…其二…\"\"首先…其次…\"列点，禁止\"这显示出/这表明\"。\n"
         "- 指数：只有\"上证指数\"能报具体点位；其它指数（深证成指/创业板指/科创50/道指/纳指/标普500/日经225/KOSPI）"
         "一律不报点位，只用方向词（大涨/上涨/微涨/持平/微跌/下跌/大跌）。\n"
+        "- 指数复盘段必须按顺序出现触发词：开盘、最高、下杀、横盘、下探、最低、托盘、回落、形态定性。\n"
+        "- 共振复盘段必须提炼精简、不照念素材，按顺序出现：稀土永磁、电池、大金融、机器人、半导体、AI应用、房地产。\n"
+        "- 消息逻辑复盘段：5 条新闻每条都要带时间、主体、要点和一句对市场的影响，按顺序出现："
+        "人民日报、台积电、丰田、财政部、欧线集运、核心逻辑链、冲高诱多、获利盘、杀跌、探底、宽基、回落。\n"
+        "- 连板复盘段必须按顺序出现：连板家数、连板高度、四板、三板、二板、首板、首板封板率、跌停、"
+        "首开股份、奋达科技、凯迪股份、香山股份、中重科技；必须包含连板家数、较昨日减少/增加家数、"
+        "连板高度、各板家数、首板封板率、晋级未成反遭跌停个股。\n"
         "- 板块复盘、连板复盘、个股复盘三段不念任何个股涨跌幅百分比（百分比只出现在画面表格里，"
-        "市场层面如炸板率/涨停占比可念）；其它段最多念 1 个百分比（开场段最多 2 个）。\n"
+        "市场层面如炸板率/封板率/涨停占比可念）；指数复盘最多 1 个百分比，消息逻辑复盘最多 3 个百分比（新闻原文数据），"
+        "连板复盘最多 1 个百分比（首板封板率，必须带百分号数字），其它段最多 1 个百分比。\n"
         "- 不给投资建议：不出现买入/卖出/推荐/回避/仓位/加仓/减仓/止盈/止损/建仓/抄底/目标价/值得关注/可以关注。\n"
         "- 只讲当天已经发生的事：禁止预测或展望，不要用\"继续下探/继续上行/或将/大概率/惯性/明日/次日/下周/有望/预计\"这类词；"
         "收尾只做定性描述与风险提示，不给方向、不给操作。\n"
         "- 语气词：全片禁止使用任何语气词（哈/呢/哦/吧/啊/嘛/呀/啦/哟/咯/哇/嗯/呃/呗/哎/唉/喔等），每段一律直接收尾，不加语气词。\n"
         "- 只输出一个 JSON 对象，不要 Markdown 代码块，结构："
-        "{\"opening\":\"...\",\"sections\":[{\"narration\":\"...\"}, ...共7个],\"closing\":\"...\"}。"
+        f"{{\"sections\":[{{\"narration\":\"...\"}}, ...共{n_sec}个],\"closing\":\"...\"}}。"
     )
     system = (
         "你是A股盘面复盘短视频的文稿策划。严格按用户给的素材与规则写解说词，"
         "不虚构数字、不给投资建议、不写书面新闻腔。"
     )
 
-    def validate(nar: list[str]) -> list[str]:
+    def validate(nar: list[str], sector_overridden: bool) -> list[str]:
         errs: list[str] = []
-        for i, s in enumerate(SECTIONS_DEF):
+        for i, s in enumerate(defs):
             t = nar[i]
             src = sources[i]["text"]
             n = char_len(t)
-            if not 60 <= n <= 120:
-                errs.append(f"段{i}（{s['title']}）{n} 字，应 60—120")
-            fatal, warn = check_numbers(t, src, global_source)
-            if fatal:
-                errs.append(f"段{i}（{s['title']}）数字不可溯源 {fatal}")
-            elif warn:
-                print(f"[script]   段{i}（{s['title']}）数字仅在别章出现（仍可溯源原文）{warn}", flush=True)
+            lo = s.get("min_len", 60)
+            hi = s.get("max_len", 120)
+            skip_numbers = s["kind"] == "sector" and sector_overridden
+            if not skip_numbers and not lo <= n <= hi:
+                errs.append(f"段{i}（{s['title']}）{n} 字，应 {lo}—{hi}")
+            if not skip_numbers:
+                fatal, warn = check_numbers(t, src, global_source)
+                if fatal:
+                    errs.append(f"段{i}（{s['title']}）数字不可溯源 {fatal}")
+                elif warn:
+                    print(f"[script]   段{i}（{s['title']}）数字仅在别章出现（仍可溯源原文）{warn}", flush=True)
             adv = check_advice(t)
             if adv:
                 errs.append(f"段{i}（{s['title']}）投资建议词 {adv}")
@@ -285,18 +454,25 @@ def main() -> int:
             pcts = check_percent(t)
             if len(pcts) > max_pct:
                 errs.append(f"段{i}（{s['title']}）念了 {len(pcts)} 个百分比 {pcts}，上限 {max_pct}")
+            miss = check_triggers(t, s.get("must", []))
+            if miss:
+                errs.append(f"段{i}（{s['title']}）缺少或顺序不符的触发词 {miss}（画面按此顺序揭示）")
+            for pat in s.get("must_re", []):
+                if not re.search(pat, t):
+                    errs.append(f"段{i}（{s['title']}）缺少必需表述 /{pat}/")
         errs += check_no_tone(nar)
         return errs
 
     def to_draft(nar: list[str]) -> dict:
         return {
-            "opening": nar[0],
-            "sections": [{"narration": nar[i]} for i in range(1, 8)],
-            "closing": nar[8],
+            "sections": [{"narration": nar[i]} for i in range(n_sec)],
+            "closing": nar[n_sec],
         }
 
-    nar: list[str] = [""] * 9
+    nar: list[str] = [""] * n_all
     errors: list[str] = []
+    sector_det = sector_deterministic(date)
+    sector_overridden = False
     for attempt in range(1, int(cfg("AGNES_SCRIPT_ATTEMPTS", "6")) + 1):
         prompt = user
         if errors:
@@ -311,47 +487,53 @@ def main() -> int:
         print(f"[script] 第 {attempt} 次调用 Agnes", flush=True)
         content, _ = agnes_chat(
             [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-            json_mode=True, max_tokens=3200,
+            json_mode=True, max_tokens=3600,
         )
         try:
             obj = extract_json_object(content)
-            opening = str(obj.get("opening", "")).strip()
             secs = obj.get("sections", [])
             closing = str(obj.get("closing", "")).strip()
-            if len(secs) < 7:
-                raise ValueError(f"sections 数量 {len(secs)} < 7")
-            nar[0] = opening
-            nar[8] = closing
-            for i in range(7):
+            if len(secs) < n_sec:
+                raise ValueError(f"sections 数量 {len(secs)} < {n_sec}")
+            for i in range(n_sec):
                 item = secs[i]
                 if isinstance(item, dict):
-                    nar[i + 1] = str(item.get("narration", "")).strip()
+                    nar[i] = str(item.get("narration", "")).strip()
                 elif isinstance(item, str):
-                    nar[i + 1] = item.strip()
+                    nar[i] = item.strip()
                 else:
-                    nar[i + 1] = ""
+                    nar[i] = ""
+            nar[n_sec] = closing
         except Exception as e:  # noqa: BLE001
             print(f"[script] 解析失败：{e}", flush=True)
             errors = [f"解析失败：{e}"]
             continue
 
+        # 板块复盘段：数据驱动确定性覆盖（Tier2 由 build_sector_script --tier2 --write 后置叠加）
+        sector_overridden = False
+        if sector_det:
+            for i, s in enumerate(SECTIONS_DEF):
+                if s["kind"] == "sector":
+                    nar[i] = sector_det
+                    sector_overridden = True
+                    break
+
         # 确定性去语气词（用户要求全片去掉所有语气词）：提示词已禁用，这里兜底清洗。
-        for i in range(9):
+        for i in range(n_all):
             nar[i] = strip_tone_words(nar[i])
-        errors = validate(nar)
+        errors = validate(nar, sector_overridden)
         if not errors:
             print(f"[script] 第 {attempt} 次输出校验通过（CLEAN）")
             break
         print(f"[script] 第 {attempt} 次校验未通过（{len(errors)} 项）")
-        for e in errors[:12]:
+        for e in errors[:14]:
             print(f"   - {e}", flush=True)
 
     if errors:
         raise SystemExit("[script] 校验未通过：\n" + "\n".join(errors))
 
     sections_out = []
-    for i in range(1, 8):
-        s = SECTIONS_DEF[i]
+    for i, s in enumerate(SECTIONS_DEF):
         sections_out.append({
             "kind": s["kind"],
             "title": s["title"],
@@ -360,26 +542,19 @@ def main() -> int:
             "narration": nar[i],
             "source_key": s["title"],
         })
+    closing_def = defs[-1]
     script = {
-        "opening": {
-            "text": nar[0],
-            "view": SECTIONS_DEF[0]["view"],
-            "focus": SECTIONS_DEF[0]["focus"],
-            "part": "",
-            "chapter": "今日盘面概览",
-            "title": "今日盘面概览",
-        },
         "sections": sections_out,
-        "closing": nar[8],
-        "closingView": SECTIONS_DEF[8]["view"],
-        "closingFocus": SECTIONS_DEF[8]["focus"],
+        "closing": nar[n_sec],
+        "closingView": closing_def["view"],
+        "closingFocus": closing_def["focus"],
         "date": date,
         "llm": {"model": cfg("AGNES_MODEL", "agnes-3.0-flash")},
         "tone": {"words": sorted(TONE_WORDS), "allowed": 0, "max": 0},
     }
     write_json(script_path, script)
     print(f"[script] 完成：{script_path}")
-    for i, s in enumerate(SECTIONS_DEF):
+    for i, s in enumerate(defs):
         print(f"   段{i} [{s['title']}] view={s['view']} focus={s['focus']} 字数={char_len(nar[i])}")
     return 0
 
