@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""合并五模块时间轴 + 开场/桥段卡 → 统一 video_props.json。
+"""合并五模块时间轴 + 开场卡 → 统一 video_props.json。
 
 用法:
     python scripts/build_timeline.py --date 20261225 [--skip-module-timeline]
@@ -7,9 +7,8 @@
 流程:
     1. 重跑五模块 build_timeline（先删 voiceover.mp3，按新音频重生成模块 video_props）。
     2. 读各模块 video_props，重基 voiceStart/transitions 到全局帧；
-       在模块间插入桥段卡；全局段序：
-       [card_00, pqjy..., jhjj..., pmfp..., card_03, lhbfp..., card_04, zjzhw...]。
-      （card_01 盘前纪要→集合竞价、card_02 集合竞价→盘面 过渡页已删除。）
+       所有章节过渡页（card_01..card_04）已去掉，全局段序：
+       [card_00, pqjy..., jhjj..., pmfp..., lhbfp..., zjzhw...]。
     3. 汇总 views（按模块键）、chapters（5 章）、transitions（模块内，重基）、
        渲染单元边界（10 单元）、durationInFrames。
     4. 复制各模块 public 资产（charts/图片/layout）到 combine/public/data/<date>/。
@@ -114,10 +113,9 @@ def build(date: str, module_props_override: dict[str, dict] | None = None) -> di
         if a.get("module") and a.get("module") != "card":
             audio_src_map[(a["module"], a.get("localIndex"))] = a.get("audioSrc", "")
 
-    # 桥卡装配：card_01（盘前纪要→集合竞价）、card_02（集合竞价→盘面）过渡页已删除，
-    # 仅保留 card_00 开场 + card_03（盘面→龙虎榜）+ card_04（龙虎榜→总结展望）。
-    MODULE_CARDS = {"pmfp": "card_03", "lhbfp": "card_04"}
-    card_order = ["card_00", "card_03", "card_04"]
+    # 所有章节过渡页（card_01..card_04）已去掉，仅保留 card_00 开场卡。
+    MODULE_CARDS: dict[str, str] = {}
+    card_order = ["card_00"]
     cards = _card_segs(date, card_order)
 
     # 3) 全局装配

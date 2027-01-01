@@ -32,6 +32,7 @@ export function RecapVideo({
   scale,
   softwareTop,
   durationInFrames: propDuration,
+  showEnding = true,
 }: VideoProps): React.JSX.Element {
   const frame = useCurrentFrame();
   const cfg = useVideoConfig();
@@ -179,7 +180,7 @@ export function RecapVideo({
         </div>
       </div>
 
-      <Subtitles segments={segments} transitions={transitions} durationInFrames={durationInFrames} />
+      <Subtitles segments={segments} transitions={transitions} durationInFrames={durationInFrames} showEnding={showEnding} />
 
       {/* 各段配音精确对齐 */}
       {segments.map((seg) => (

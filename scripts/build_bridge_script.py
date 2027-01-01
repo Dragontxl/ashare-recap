@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
-"""开场卡 + 4 个章节过渡桥段的确定性解说生成。
+"""开场卡的确定性解说生成（所有章节过渡页已去掉，仅保留 card_00 开场卡）。
 
 用法:
     python scripts/build_bridge_script.py --date 20261225 [--llm]
 
 输出:
-    data/<date>/combined/cards.json   [card_00..card_04]（narration/chips/chapter/title）
+    data/<date>/combined/cards.json   [card_00]（narration/chips/chapter/title）
 
-视角约束：全部卡片为收盘后复盘视角；禁止投资建议/预测措辞。
+视角约束：开场卡为收盘后复盘视角；禁止投资建议/预测措辞。
 """
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from common import (
     now_iso,
     read_json,
     setup_stdio,
+    strip_tone_words,
     write_json,
 )
 
@@ -46,7 +47,7 @@ def scrub(text: str) -> str:
         text = text.replace(k, v)
     for w in FORBIDDEN:
         text = text.replace(w, "")
-    return text
+    return strip_tone_words(text)
 
 
 def _fmt(v, nd=2):
@@ -119,7 +120,7 @@ def build_cards(date: str, facts: dict, links: dict) -> list[dict]:
     card_00 = {
         "cardKey": "card_00", "kind": "opening", "chapter": "开场", "title": "今日总览",
         "narration": scrub(
-            f"各位好，这里是{date_cn(date)}的A股复盘。今天市场弱势整理，上证指数收于{_fmt(sh.get('close'))}点，"
+            f"这里是{date_cn(date)}的A股复盘。今天市场弱势整理，上证指数收于{_fmt(sh.get('close'))}点，"
             f"{chgword}{_fmt(abs(chg))}点，跌幅{abs(pct)}%，盘中最高{_fmt(sh.get('high'))}点、最低{_fmt(sh.get('low'))}点。"
             f"全市场上涨{close.get('up')}家，涨停{close.get('limitUp')}家、跌停{close.get('limitDown')}家，"
             f"炸板率{close.get('brokenRate')}%，两市成交额{close.get('amountText')}。"
@@ -131,48 +132,15 @@ def build_cards(date: str, facts: dict, links: dict) -> list[dict]:
         "metrics": opening_metrics(facts),
     }
 
-    # card_01（盘前纪要→集合竞价）、card_02（集合竞价→盘面）过渡页已删除，
-    # 不再生成（build_audio / build_timeline 均只装配 card_00 / card_03 / card_04）。
-    # card_03 过渡③→④ 盘面→龙虎榜
-    nb = (lhb.get("topNetBuy") or [])
-    ns = (lhb.get("topNetSell") or [])
-    ob = (lhb.get("orgBuy") or [])
-    os_ = (lhb.get("orgSell") or [])
-    res_dirs = "、".join(r.get("direction", "") for r in (lhb.get("resonance") or [])[:2]) or "—"
-    card_03 = {
-        "cardKey": "card_03", "kind": "bridge", "chapter": "过渡 ③→④", "title": "从盘面到龙虎榜",
-        "narration": scrub(
-            f"盘面之后看资金席位。龙虎榜净买入居前{nb[0]['name'] if nb else '—'}，"
-            f"净卖出居前{ns[0]['name'] if ns else '—'}；"
-            f"机构净买入{ob[0]['name'] if ob else '—'}，机构净卖出{os_[0]['name'] if os_ else '—'}。"
-            f"资金共振方向聚焦{res_dirs}。"
-        ),
-        "chips": chips((f"净买{nb[0]['name'] if nb else '—'}", "good"),
-                       (f"净卖{ns[0]['name'] if ns else '—'}", "bad")),
-    }
-
-    # card_04 过渡④→⑤ 龙虎榜→总结展望
-    dirs = "、".join(d.get("name", "") for d in (out.get("directions") or [])[:2]) or "—"
-    risks = (out.get("risks") or [])
-    risk_txt = (risks[0].get("title", "") if risks else "") or "—"
-    card_04 = {
-        "cardKey": "card_04", "kind": "bridge", "chapter": "过渡 ④→⑤", "title": "从龙虎榜到总结展望",
-        "narration": scrub(
-            f"资金行为背后是结构切换。后市资金聚焦{dirs}方向；"
-            f"上证支撑关注{lv.get('supportText') or lv.get('support')}，压力关注{lv.get('resistanceText') or lv.get('resistance')}。"
-            f"风险方面，{risk_txt}。"
-        ),
-        "chips": chips((f"支撑{lv.get('supportText') or lv.get('support')}", "warn"),
-                       (f"压力{lv.get('resistanceText') or lv.get('resistance')}", "warn")),
-    }
-
-    return [card_00, card_03, card_04]
+    # 所有章节过渡页（card_01..card_04）已按用户要求去掉：
+    # 不再生成过渡卡，仅保留 card_00 开场卡（build_audio / build_timeline 只装配 card_00）。
+    return [card_00]
 
 
 def _llm_polish(cards: list[dict], facts: dict) -> list[dict]:
     sys_msg = (
-        "你是A股复盘文字编辑。把过渡卡解说润色为收盘后客观复盘口径，"
-        "保留所有数字/股票名/板块名；删除口语词；禁止词：" + "、".join(FORBIDDEN) + "。"
+        "你是A股复盘文字编辑。把开场卡解说润色为收盘后客观复盘口径，"
+        "保留所有数字/股票名/板块名；删除口语词和所有语气词；禁止词：" + "、".join(FORBIDDEN) + "。"
         "只输出严格JSON {\"cards\":[{\"cardKey\":\"...\",\"narration\":\"...\"}]}。"
     )
     try:

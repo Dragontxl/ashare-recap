@@ -60,7 +60,7 @@
 }
 
 .jjlive-view #day1 {
-  flex: 1.72;
+  flex: 1.61;
   min-width: 0;
 }
 
@@ -70,7 +70,8 @@
 }
 
 .jjlive-view #daban {
-  flex: 0.9;
+  /* 第三列「竞价解析」适度加宽，给放大后的字号留出空间（不截断、不省略号） */
+  flex: 1.04;
   min-width: 0;
 }
 
@@ -192,22 +193,23 @@
 }
 
 .jjlive-view #daban .daban-stats .stats-td {
-  padding: 3px 3px;
-  white-space: nowrap;
+  padding: 3px 2px;
+  /* 允许换行：字号可尽量放大，长内容完整显示（不用省略号截断） */
+  white-space: normal;
   word-break: normal;
-  line-height: 1.6;
-  font-size: 15px;
+  line-height: 1.4;
+  font-size: 22px;
 }
 
 .jjlive-view #daban .daban-stats .stats-label {
   /* label 按内容自适应（源软件固定 94px 会限制放大字号） */
   width: auto;
-  margin-right: 3px;
+  margin-right: 6px;
 }
 
 .jjlive-view #daban .daban-stats .stats-value,
 .jjlive-view #daban .daban-stats .stats-diff {
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .jjlive-view #daban .daban-stats .stats-td-full {
@@ -229,70 +231,100 @@
    line-height 用显式倍数（非 normal）：行高只由 CSS 决定，不依赖字体度量
    （本地微软雅黑 / CI Noto CJK 行高一致），保证 layout_report 的 rowTops 跨环境稳定。 */
 .jjlive-view #daban .analyz-section .header-cell {
-  font-size: 13px;
-  line-height: 1.4;
+  font-size: 19px;
+  line-height: 1.35;
+  padding: 2px 1px;
+  white-space: nowrap;
 }
 
 .jjlive-view #daban .analyz-section .stock-item {
-  line-height: 1.4;
+  line-height: 1.35;
+  padding: 8px 3px;
 }
 
 .jjlive-view #daban .analyz-section .number-header {
-  flex: 0 0 30px;
+  flex: 0 0 40px;
+  min-width: 0;
+  max-width: none;
 }
 
 .jjlive-view #daban .analyz-section .code-header {
-  flex: 0 0 58px;
-  font-size: 13px;
+  flex: 0 0 78px;
+  font-size: 19px;
 }
 
 .jjlive-view #daban .analyz-section .name-header {
-  flex: 0 0 66px;
-  font-size: 13px;
+  flex: 0 0 86px;
+  font-size: 19px;
 }
 
 .jjlive-view #daban .analyz-section .reason-header {
-  flex: 2;
-  font-size: 13px;
+  flex: 1 1 auto;
+  font-size: 19px;
 }
 
 .jjlive-view #daban .analyz-section .attr-header {
-  flex: 0 0 42px;
-  font-size: 13px;
+  flex: 0 0 66px;
+  font-size: 19px;
 }
 
 .jjlive-view #daban .analyz-section .time-header {
-  flex: 0 0 70px;
-  font-size: 13px;
+  flex: 0 0 92px;
+  font-size: 19px;
 }
 
 .jjlive-view #daban .stock-number {
-  font-size: 15px;
+  flex: 0 0 40px;
+  min-width: 0;
+  max-width: none;
+  font-size: 19px;
 }
 
 .jjlive-view #daban .stock-code {
-  flex: 0 0 58px;
-  font-size: 15px;
+  flex: 0 0 78px;
+  padding: 0 3px;
+  font-size: 19px;
 }
 
 .jjlive-view #daban .stock-name {
-  flex: 0 0 66px;
-  font-size: 15px;
+  flex: 0 0 86px;
+  padding: 0 4px;
+  font-size: 19px;
+  /* 去掉省略号截断：内容完整显示（必要时换行） */
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .jjlive-view #daban .stock-time {
-  flex: 0 0 70px;
-  font-size: 15px;
+  flex: 0 0 92px;
+  padding: 0 2px;
+  font-size: 19px;
+  white-space: nowrap;
 }
 
 .jjlive-view #daban .stock-reason {
-  flex: 2;
-  font-size: 15px;
+  flex: 1 1 auto;
+  padding: 0 4px;
+  font-size: 19px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .jjlive-view #daban .stock-attribute {
-  flex: 0 0 42px;
-  font-size: 15px;
+  flex: 0 0 66px;
+  padding: 0 1px;
+  font-size: 19px;
+}
+
+.jjlive-view #daban .analyz-subtitle {
+  font-size: 20px;
+  padding: 5px 12px;
+}
+
+.jjlive-view #daban .day-header h2 {
+  font-size: 20px;
 }
 
 .jjlive-view .daban-stats {

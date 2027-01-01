@@ -107,7 +107,7 @@ def build(date: str) -> dict:
             continue
         md.append(f"## {MODULE_CN.get(m, m)}")
         md.append("")
-        # 桥段前导（该模块前的过渡卡）
+        # 桥段前导（过渡卡已全部去掉，保留兼容逻辑）
         bridge_key = f"card_{MODULES.index(m):02d}"
         for c in cards:
             if c["cardKey"] == bridge_key and m != "pqjy":

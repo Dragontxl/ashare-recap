@@ -63,7 +63,7 @@ C.【竞价封单数据】：竞价涨停/竞价跌停/竞价统计（来自解�
    - 多用短句，一句尽量不超过 25 字，少用长定语与“的”字堆叠；
    - 少用或不用书面连接词（然而、因此、同时、此外、与此同时、从而、进而、综上、鉴于），可用“不过、而且、你看、其实、说白了、另外、那、再说”等口语连接；
    - 少用或不用公文化词汇（显示、表明、呈现、体现、彰显、展现、进一步、显著、明显、较为、较强、充分、有效、依然、尚未、有待、结构、动能、合力、承接、托底、压制、退潮、分歧），尽量换成大白话；
-   - 可加“咱们、你注意、先看看、说说、说白了”等口语引导；全片禁止使用任何语气词（哈、呢、哦、吧、啊、嘛、哟、咯、呀、哇、耶、呐、咧、嘞、喽、喔、唉、哎），一律直接收尾，不加语气词、不加“哈”“啊”等收尾。
+   - 可加“咱们、你注意、先看看、说说、说白了”等口语引导；全片禁止使用任何语气词（哈、呢、哦、吧、啊、嘛、哟、咯、呀、哇、耶、呐、咧、嘞、喽、喔、唉、哎、嗯、唔、呃、呗、啦、诶），一律直接收尾，不加语气词、不加“哈”“啊”等收尾。
    - 禁止“其一…其二…”“首先…其次…”“一方面…另一方面…”列点排比，禁止“是…的”判断句堆叠，禁止“这显示出/这表明”。
 7. 只输出一个 JSON 对象，不要 Markdown 代码块，不要任何解释。结构：
 {"opening":{"text":"…"},
@@ -173,7 +173,17 @@ def count_cn_chars(s: str) -> int:
 
 # 语气词黑名单：全片禁用（用户要求去掉所有语气词）。
 # 删除后可能残留悬空/重复标点，strip_tone_words 一并清理。
-TONE_WORDS = set("哈呢哦吧啊嘛哟咯耶哇呐咧嘞喽呀喔唉哎")
+# 含语气字但属专名/实词的词需保护，避免误伤「哈药股份」「酒吧」等。
+TONE_WORDS = set("哈呢哦吧啊嘛哟咯耶哇呐咧嘞喽呀喔唉哎嗯唔呃呗啦诶")
+TONE_PROTECT = (
+    "哈药股份", "哈三联", "哈尔斯", "哈投股份", "哈森股份", "哈焊华通",
+    "哈空调", "哈铁科技", "广哈通信", "哈尔滨", "哈工大", "哈啰",
+    "酒吧", "网吧", "水吧", "茶吧", "吧台", "吧嗒", "呢绒", "呢子", "毛呢", "呢喃",
+    "咯血", "咯吱", "咧嘴", "啦啦队", "哗啦", "哇啦",
+)
+_TONE_RE = re.compile("[" + "".join(sorted(TONE_WORDS)) + "]+")
+_TONE_PROTECT_RE = re.compile("|".join(re.escape(w) for w in sorted(TONE_PROTECT, key=len, reverse=True)))
+_TONE_PH_RE = re.compile(r"\x00(\d+)\x00")
 
 
 def strip_tone_words(text: str) -> str:
@@ -184,15 +194,25 @@ def strip_tone_words(text: str) -> str:
     """
     if not text:
         return text
-    out = "".join(ch for ch in text if ch not in TONE_WORDS)
+    saved: list[str] = []
+
+    def _prot(m):
+        saved.append(m.group(0))
+        return f"\x00{len(saved) - 1}\x00"
+
+    masked = _TONE_PROTECT_RE.sub(_prot, text)
+    out = _TONE_RE.sub("", masked)
+    if out == masked:
+        return text
     # 重复标点折叠：，， → ，
     out = re.sub(r"([，、；：])\1+", r"\1", out)
+    out = re.sub(r"([。！？])\1+", r"\1", out)
     # 连接性标点后紧跟句末标点：，。 → 。
     out = re.sub(r"[，、；：]+(?=[。；！？])", "", out)
     # 首尾悬空标点
-    out = re.sub(r"^[，、；：]+", "", out)
+    out = re.sub(r"(^|(?<=[。！？；：\n]))[，、；：]+", "", out)
     out = re.sub(r"[，、；：]+$", "", out)
-    return out
+    return _TONE_PH_RE.sub(lambda m: saved[int(m.group(1))], out)
 
 
 # 开场措辞确定性替换（用户指定）：「咱们先看今天竞价」→「咱们来看今天竞价」。

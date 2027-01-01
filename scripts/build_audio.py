@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""统一 TTS：五模块 narration + 开场/桥段卡，生成全局音频清单。
+"""统一 TTS：五模块 narration + 开场卡，生成全局音频清单。
 
 用法:
     python scripts/build_audio.py --date 20261225 [--force]
@@ -8,9 +8,9 @@
     1. 各模块：读 audio_manifest.json（缺失时按 script.json 构造 segment spec）；
        逐段按 text_hash+cfg_key 复用/重生成 TTS（http 主 + SAPI 兜底）；
        回写模块 audio_manifest（更新 text_hash/duration/cues）。
-    2. 开场/桥段卡：读 combined/cards.json，生成卡片 TTS。
+    2. 开场卡：读 combined/cards.json，生成卡片 TTS（所有章节过渡页已去掉，仅 card_00）。
     3. 汇总 combined/audio_manifest.json：全局顺序
-       [card_00, pqjy..., card_01, jhjj..., card_02, pmfp..., card_03, lhbfp..., card_04, zjzhw...]。
+       [card_00, pqjy..., jhjj..., pmfp..., lhbfp..., zjzhw...]。
        音频统一落盘 public/data/<date>/audio/<module>_<idx>.mp3 / card_XX.mp3。
 """
 from __future__ import annotations
@@ -420,9 +420,8 @@ def main() -> int:
     cfg_key = f"{voice}|{speed}|{pitch}"
 
     global_segments: list[dict] = []
-    # 桥卡仅保留 card_03（盘面→龙虎榜）、card_04（龙虎榜→总结展望）；
-    # card_01（盘前纪要→集合竞价）、card_02（集合竞价→盘面）过渡页已删除，不再生成音频。
-    MODULE_CARDS = {"pmfp": "card_03", "lhbfp": "card_04"}
+    # 所有章节过渡页（card_01..card_04）已去掉，仅保留 card_00 开场卡。
+    MODULE_CARDS: dict[str, str] = {}
     order = [("card", "card_00")]
     for m in ("pqjy", "jhjj", "pmfp", "lhbfp", "zjzhw"):
         order.append(("module", m))
@@ -453,7 +452,8 @@ def main() -> int:
         "voiceover_sec": round(total, 3), "segments": global_segments,
     }
     write_json(data_dir(date) / "combined" / "audio_manifest.json", manifest)
-    print(f"[audio] 完成：{len(global_segments)} 段（含 3 卡），纯语音合计 {total:.2f}s")
+    n_cards = sum(1 for s in global_segments if s.get("module") == "card")
+    print(f"[audio] 完成：{len(global_segments)} 段（含 {n_cards} 卡），纯语音合计 {total:.2f}s")
     return 0
 
 

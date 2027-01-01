@@ -55,6 +55,70 @@ CARD_LEAD = 24      # 卡片开始到语音开始
 CARD_TAIL = 24      # 语音结束后停留
 CARD_FADE = 12      # 卡片淡入/淡出帧数
 
+# ---------------------------------------------------------------------------
+# 语气词清洗（用户要求：全片去掉所有语气词）
+# 含语气字但属专名/实词的词需保护，避免误伤「哈药股份」「酒吧」等。
+# ---------------------------------------------------------------------------
+TONE_WORDS = set("哈呢哦吧啊嘛哟咯耶哇呐咧嘞喽呀喔唉哎嗯唔呃呗啦诶")
+TONE_PROTECT = (
+    # 股票名/专名（含 A_stock_list 中的 哈* 股票）
+    "哈药股份", "哈三联", "哈尔斯", "哈投股份", "哈森股份", "哈焊华通",
+    "哈空调", "哈铁科技", "广哈通信", "哈尔滨", "哈工大", "哈啰",
+    # 含语气字的普通词
+    "酒吧", "网吧", "水吧", "茶吧", "吧台", "吧嗒", "呢绒", "呢子", "毛呢", "呢喃",
+    "咯血", "咯吱", "咧嘴", "啦啦队", "哗啦", "哇啦",
+)
+_TONE_RE = re.compile("[" + "".join(sorted(TONE_WORDS)) + "]+")
+_TONE_PROTECT_RE = re.compile("|".join(re.escape(w) for w in sorted(TONE_PROTECT, key=len, reverse=True)))
+_TONE_PH_RE = re.compile(r"\x00(\d+)\x00")
+
+
+def _tone_mask(text: str) -> tuple[str, list[str]]:
+    saved: list[str] = []
+
+    def _prot(m):
+        saved.append(m.group(0))
+        return f"\x00{len(saved) - 1}\x00"
+
+    return _TONE_PROTECT_RE.sub(_prot, text), saved
+
+
+def _tone_restore(text: str, saved: list[str]) -> str:
+    return _TONE_PH_RE.sub(lambda m: saved[int(m.group(1))], text)
+
+
+def strip_tone_words(text: str) -> str:
+    """确定性删除语气词（嗯/啊/呢/哈/吧/哦/嘛/呀/啦…），并清理悬空/重复标点。"""
+    if not isinstance(text, str) or not text:
+        return text or ""
+    masked, saved = _tone_mask(text)
+    out = _TONE_RE.sub("", masked)
+    if out == masked:
+        return text
+    # 清理删除后产生的悬空/重复标点
+    out = re.sub(r"([，、；：])\1+", r"\1", out)
+    out = re.sub(r"([。！？])\1+", r"\1", out)
+    out = re.sub(r"[，、；：]+(?=[。；！？])", "", out)
+    out = re.sub(r"(^|(?<=[。！？；：\n]))[，、；：]+", "", out)
+    out = re.sub(r"[，、；：]+$", "", out)
+    return _tone_restore(out, saved)
+
+
+def find_tone_words(text: str) -> list[str]:
+    """返回文本中出现的语气词字符（去重、按出现顺序；保护专名内的字不算）。"""
+    if not isinstance(text, str) or not text:
+        return []
+    masked, _ = _tone_mask(text)
+    hits: list[str] = []
+    for ch in masked:
+        if ch in TONE_WORDS and ch not in hits:
+            hits.append(ch)
+    return hits
+
+
+def has_tone_words(text: str) -> bool:
+    return bool(find_tone_words(text))
+
 
 def setup_stdio() -> None:
     for stream in (sys.stdout, sys.stderr):

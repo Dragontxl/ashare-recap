@@ -160,4 +160,6 @@ export type VideoProps = {
   transitions: Transition[];
   lead: number;
   tail: number;
+  /** 仅全片最后一个模块为 true：结束后显示「复盘完毕」 */
+  showEnding?: boolean;
 };

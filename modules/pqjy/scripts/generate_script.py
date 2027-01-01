@@ -69,7 +69,7 @@ B.【当日复盘文件】：包含当日真实收盘数据、盘中表现和“
    - 多用短句，一句尽量不超过 25 字，少用长定语与“的”字堆叠；
    - 少用或不用书面连接词（然而、因此、同时、此外、与此同时、从而、进而、综上、鉴于），可用“不过、另外、那、再说”等口语连接；
    - 少用或不用公文化词汇（推升、提振、边际、筑底、映射、承压、压制、偏好、利好、预期、共性、支撑、情绪），尽量换成大白话；
-   - 语气词全片建议只用 1—2 个，优先用在开场（用“哈”最自然），其余段落直接收尾、不加语气词；
+   - 全片禁止使用任何语气词（哈、呢、哦、吧、啊、嘛、呀、啦、哟、咯、哇、嗯、呃、呗、哎、唉、喔 等），一律直接收尾，不加语气词；
    - 禁止“其一…其二…”“首先…其次…”“一方面…另一方面…”列点排比，禁止“是…的”判断句堆叠，禁止“这显示出/这表明”。
 7. 只输出一个 JSON 对象，不要 Markdown 代码块，不要任何解释。结构：
 {"opening":{"text":"…"},"sections":[{"part":"…","title":"…","anchor":"…","narration":"…","why_selected":"…"}]}"""
@@ -78,6 +78,40 @@ B.【当日复盘文件】：包含当日真实收盘数据、盘中表现和“
 # ---------------------------------------------------------------------------
 # Panqian structure analysis
 # ---------------------------------------------------------------------------
+
+# 语气词（全片禁用）：确定性兜底清洗，按位置删除并保护专名（如 哈药股份/酒吧）。
+TONE_WORDS = set("哈呢哦吧啊嘛哟咯耶哇呐咧嘞喽呀喔唉哎嗯唔呃呗啦诶")
+TONE_PROTECT = (
+    "哈药股份", "哈三联", "哈尔斯", "哈投股份", "哈森股份", "哈焊华通",
+    "哈空调", "哈铁科技", "广哈通信", "哈尔滨", "哈工大", "哈啰",
+    "酒吧", "网吧", "水吧", "茶吧", "吧台", "吧嗒", "呢绒", "呢子", "毛呢", "呢喃",
+    "咯血", "咯吱", "咧嘴", "啦啦队", "哗啦", "哇啦",
+)
+_TONE_RE = re.compile("[" + "".join(sorted(TONE_WORDS)) + "]+")
+_TONE_PROTECT_RE = re.compile("|".join(re.escape(w) for w in sorted(TONE_PROTECT, key=len, reverse=True)))
+_TONE_PH_RE = re.compile(r"\x00(\d+)\x00")
+
+
+def strip_tone_words(text: str) -> str:
+    if not isinstance(text, str) or not text:
+        return text or ""
+    saved: list[str] = []
+
+    def _prot(m):
+        saved.append(m.group(0))
+        return f"\x00{len(saved) - 1}\x00"
+
+    masked = _TONE_PROTECT_RE.sub(_prot, text)
+    out = _TONE_RE.sub("", masked)
+    if out == masked:
+        return text
+    out = re.sub(r"([，、；：])\1+", r"\1", out)
+    out = re.sub(r"([。！？])\1+", r"\1", out)
+    out = re.sub(r"[，、；：]+(?=[。；！？])", "", out)
+    out = re.sub(r"(^|(?<=[。！？；：\n]))[，、；：]+", "", out)
+    out = re.sub(r"[，、；：]+$", "", out)
+    return _TONE_PH_RE.sub(lambda m: saved[int(m.group(1))], out)
+
 
 def strip_md_bold(s: str) -> str:
     return re.sub(r"\*\*", "", s).strip()
@@ -607,7 +641,7 @@ def main() -> int:
         + "若无则省略）+ 必有 美股 + 日韩股市 + 商品（原油/黄金）+ 地缘政治；"
         + "opening.text 概括“上一交易日（…”整段核心意思（保留日期与成交额/涨跌停/炸板率/连板高度/缩量修复，"
         + "三大指数次要点位可概括）；narration 每段 40—90 字、只用A原文信息、只简述新闻本内容、不含任何评论与投资建议；"
-        + "不要输出 closing；全篇按规则6 口语化，像跟朋友聊天，只陈述事实不加观点，不要报告/新闻腔。"
+        + "不要输出 closing；全篇按规则6 口语化，像跟朋友聊天，只陈述事实不加观点，不要报告/新闻腔；全篇不得出现任何语气词（哈/呢/哦/吧/啊/嘛/呀/啦等），直接收尾。"
     )
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -673,6 +707,13 @@ def main() -> int:
                     sec["line"] = sec["line"] or m["content_line"]
                     sec["block_lines"] = sorted(set(m["lines"]))
                     sec["label"] = m["label"]
+
+    # 确定性去语气词（用户要求全片去掉所有语气词）：提示词已禁用，这里兜底清洗。
+    if isinstance(final.get("opening"), dict) and final["opening"].get("text"):
+        final["opening"]["text"] = strip_tone_words(final["opening"]["text"])
+    for sec in final.get("sections") or []:
+        if isinstance(sec, dict) and sec.get("narration"):
+            sec["narration"] = strip_tone_words(sec["narration"])
 
     final["date"] = date
     final["title"] = meta.get("title") or (meta.get("doc_title", "") + "复盘")

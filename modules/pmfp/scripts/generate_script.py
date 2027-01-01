@@ -28,7 +28,52 @@ FORECAST_WORDS = [
     "继续下探", "继续上行", "继续走低", "或将", "大概率", "明日", "次日", "下周",
     "预计", "预计将", "有望", "或将延续",
 ]
-TONE_WORDS = ["哈", "呢"]
+# 语气词（全片禁用，用户要求去掉所有语气词）：确定性兜底清洗 + 校验。
+TONE_WORDS = set("哈呢哦吧啊嘛哟咯耶哇呐咧嘞喽呀喔唉哎嗯唔呃呗啦诶")
+TONE_PROTECT = (
+    "哈药股份", "哈三联", "哈尔斯", "哈投股份", "哈森股份", "哈焊华通",
+    "哈空调", "哈铁科技", "广哈通信", "哈尔滨", "哈工大", "哈啰",
+    "酒吧", "网吧", "水吧", "茶吧", "吧台", "吧嗒", "呢绒", "呢子", "毛呢", "呢喃",
+    "咯血", "咯吱", "咧嘴", "啦啦队", "哗啦", "哇啦",
+)
+_TONE_RE = re.compile("[" + "".join(sorted(TONE_WORDS)) + "]+")
+_TONE_PROTECT_RE = re.compile("|".join(re.escape(w) for w in sorted(TONE_PROTECT, key=len, reverse=True)))
+_TONE_PH_RE = re.compile(r"\x00(\d+)\x00")
+
+
+def strip_tone_words(text: str) -> str:
+    """确定性删除语气词，并清理删除后产生的悬空/重复标点（保护专名）。"""
+    if not isinstance(text, str) or not text:
+        return text or ""
+    saved: list[str] = []
+
+    def _prot(m):
+        saved.append(m.group(0))
+        return f"\x00{len(saved) - 1}\x00"
+
+    masked = _TONE_PROTECT_RE.sub(_prot, text)
+    out = _TONE_RE.sub("", masked)
+    if out == masked:
+        return text
+    out = re.sub(r"([，、；：])\1+", r"\1", out)
+    out = re.sub(r"([。！？])\1+", r"\1", out)
+    out = re.sub(r"[，、；：]+(?=[。；！？])", "", out)
+    out = re.sub(r"(^|(?<=[。！？；：\n]))[，、；：]+", "", out)
+    out = re.sub(r"[，、；：]+$", "", out)
+    return _TONE_PH_RE.sub(lambda m: saved[int(m.group(1))], out)
+
+
+def find_tone_words(text: str) -> list[str]:
+    if not isinstance(text, str) or not text:
+        return []
+    saved: list[str] = []
+
+    def _prot(m):
+        saved.append(m.group(0))
+        return f"\x00{len(saved) - 1}\x00"
+
+    masked = _TONE_PROTECT_RE.sub(_prot, text)
+    return [ch for ch in masked if ch in TONE_WORDS]
 
 # 每段：kind/title/view/focus/无涨跌段的百分比上限 + 内容提示（对齐解说与视图）
 SECTIONS_DEF = [
@@ -147,22 +192,13 @@ def check_forecast(text: str) -> list[str]:
     return [w for w in FORECAST_WORDS if w in text]
 
 
-def check_tone(texts: list[str]) -> list[str]:
-    """全片语气词 2—4 个（哈/呢），且开场与收尾各至少一个。"""
-    total = 0
-    detail = []
-    for i, t in enumerate(texts):
-        c = [w for w in TONE_WORDS if w in t]
-        if c:
-            total += len(c)
-            detail.append(f"段{i}({'/'.join(c)})")
+def check_no_tone(texts: list[str]) -> list[str]:
+    """全片禁止任何语气词（用户要求去掉所有语气词）。"""
     errs = []
-    if not 2 <= total <= 4:
-        errs.append(f"语气词总数 {total}（应 2—4）: {detail}")
-    if not any(w in texts[0] for w in TONE_WORDS):
-        errs.append(f"开场段缺语气词: {detail}")
-    if not any(w in texts[-1] for w in TONE_WORDS):
-        errs.append(f"收尾段缺语气词: {detail}")
+    for i, t in enumerate(texts):
+        c = find_tone_words(t)
+        if c:
+            errs.append(f"段{i}含语气词 {'/'.join(c)}")
     return errs
 
 
@@ -214,7 +250,7 @@ def main() -> int:
         "- 不给投资建议：不出现买入/卖出/推荐/回避/仓位/加仓/减仓/止盈/止损/建仓/抄底/目标价/值得关注/可以关注。\n"
         "- 只讲当天已经发生的事：禁止预测或展望，不要用\"继续下探/继续上行/或将/大概率/惯性/明日/次日/下周/有望/预计\"这类词；"
         "收尾只做定性描述与风险提示，不给方向、不给操作。\n"
-        "- 语气词：全片正好 2 个，一个\"哈\"放在开场段结尾，一个\"呢\"放在收尾段结尾；中间 7 段结尾一律不加语气词；不用\"哦\"。\n"
+        "- 语气词：全片禁止使用任何语气词（哈/呢/哦/吧/啊/嘛/呀/啦/哟/咯/哇/嗯/呃/呗/哎/唉/喔等），每段一律直接收尾，不加语气词。\n"
         "- 只输出一个 JSON 对象，不要 Markdown 代码块，结构："
         "{\"opening\":\"...\",\"sections\":[{\"narration\":\"...\"}, ...共7个],\"closing\":\"...\"}。"
     )
@@ -249,7 +285,7 @@ def main() -> int:
             pcts = check_percent(t)
             if len(pcts) > max_pct:
                 errs.append(f"段{i}（{s['title']}）念了 {len(pcts)} 个百分比 {pcts}，上限 {max_pct}")
-        errs += check_tone(nar)
+        errs += check_no_tone(nar)
         return errs
 
     def to_draft(nar: list[str]) -> dict:
@@ -299,6 +335,9 @@ def main() -> int:
             errors = [f"解析失败：{e}"]
             continue
 
+        # 确定性去语气词（用户要求全片去掉所有语气词）：提示词已禁用，这里兜底清洗。
+        for i in range(9):
+            nar[i] = strip_tone_words(nar[i])
         errors = validate(nar)
         if not errors:
             print(f"[script] 第 {attempt} 次输出校验通过（CLEAN）")
@@ -336,7 +375,7 @@ def main() -> int:
         "closingFocus": SECTIONS_DEF[8]["focus"],
         "date": date,
         "llm": {"model": cfg("AGNES_MODEL", "agnes-3.0-flash")},
-        "tone": {"words": TONE_WORDS, "allowed": 2, "max": 4},
+        "tone": {"words": sorted(TONE_WORDS), "allowed": 0, "max": 0},
     }
     write_json(script_path, script)
     print(f"[script] 完成：{script_path}")

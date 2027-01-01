@@ -25,12 +25,14 @@ from common import (
     agnes_chat,
     data_dir,
     extract_json_object,
+    has_tone_words,
     module_data_dir,
     normalize_date,
     now_iso,
     read_json,
     setup_stdio,
     sha256_text,
+    strip_tone_words,
     write_json,
 )
 
@@ -48,8 +50,8 @@ _REPLACE = {
     "建议卖出": "卖出", "操作建议": "参考", "策略建议": "参考", "建议": "参考",
 }
 
-# 口语词（去掉，不阻断）；避免单字（那/挺/哈）以防误伤专名
-_COLLOQUIAL = ("哈喽", "然后", "这个", "的话", "就是说", "基本上", "其实呢", "其实", "是不是", "就是", "吧")
+# 口语词（去掉，不阻断）；语气词统一由 strip_tone_words 按位置清洗（避免误伤专名）
+_COLLOQUIAL = ("哈喽", "然后", "这个", "的话", "就是说", "基本上", "其实", "是不是", "就是")
 
 # 揭示触发词保护：这些段必须保留对应触发词（缺失则回退确定性文本），
 # 否则 build_timeline 的 reveal 无法按解说对齐（lhbfp overview / zjzhw 图表与展望）。
@@ -58,8 +60,12 @@ REQUIRED_TRIGGERS = {
     ("zjzhw", "intraday"): ("上证指数",),
     ("zjzhw", "kline"): ("上证指数",),
     ("zjzhw", "outlook"): ("后市资金结构", "短线策略", "中线策略"),
-    ("zjzhw", "closing"): ("综合来看",),
+    ("zjzhw", "closing"): ("综合来看", "今天的复盘就到这里"),
 }
+
+# 全片最后一句固定收束语（用户要求：仅在最后部分解说完后保留「复盘完毕」提示，
+# 并在解说词中增加「今天的复盘就到这里。」）
+FINAL_LINE = "今天的复盘就到这里。"
 
 # 基线冲突（v0.2 方案决定）
 _BASELINE_FIX = [
@@ -78,7 +84,7 @@ def scrub(text: str) -> str:
     for w in FORBIDDEN:
         if w in text:
             text = text.replace(w, "")
-    return text
+    return strip_tone_words(text)
 
 
 def hit_forbidden(text: str) -> list[str]:
@@ -94,17 +100,25 @@ def deterministic_fix(text: str, module: str, kind: str) -> str:
     # 去明显口语（仅词，不破坏数字）
     for w in _COLLOQUIAL:
         text = text.replace(w, "")
-    return text
+    return strip_tone_words(text)
 
 
 def iter_slots(script: dict) -> list[tuple[str, str, dict]]:
-    """返回 [(key_path, text, meta)]。key_path: opening / section:i / closing。"""
+    """返回 [(key_path, text, meta)]。key_path: opening / jjlive:i / section:i / closing。
+
+    顺序与 build_audio._build_segments_from_script 一致：opening → jjlive → sections → closing。
+    """
     slots: list[tuple[str, str, dict]] = []
     opening = script.get("opening")
     if isinstance(opening, dict) and opening.get("text"):
         slots.append(("opening", str(opening["text"]),
                       {"kind": "opening", "title": opening.get("title", "开场"),
                        "chapter": opening.get("chapter", "盘面总览")}))
+    for i, j in enumerate(script.get("jjlive") or []):
+        if isinstance(j, dict) and j.get("narration"):
+            slots.append((f"jjlive:{i}", str(j["narration"]),
+                          {"kind": j.get("kind", "jjlive"), "title": j.get("title", f"jjlive{i}"),
+                           "chapter": j.get("chapter") or j.get("title", str(i))}))
     for i, sec in enumerate(script.get("sections") or []):
         if isinstance(sec, dict) and sec.get("narration"):
             slots.append((f"section:{i}", str(sec["narration"]),
@@ -123,6 +137,9 @@ def iter_slots(script: dict) -> list[tuple[str, str, dict]]:
 def set_slot(script: dict, key_path: str, text: str) -> None:
     if key_path == "opening":
         script["opening"]["text"] = text
+    elif key_path.startswith("jjlive:"):
+        i = int(key_path.split(":", 1)[1])
+        script["jjlive"][i]["narration"] = text
     elif key_path.startswith("section:"):
         i = int(key_path.split(":", 1)[1])
         script["sections"][i]["narration"] = text
@@ -208,7 +225,8 @@ def _build_prompt(module: str, seg_meta: dict, text: str, facts: dict, links: di
 _SYS = (
     "你是A股复盘的文字编辑。把解说词改写为收盘后客观复盘口径："
     "保留全部数字、股票名、板块名、时间点、机构席位名、揭示触发词（市场情绪/资金结构/主要战场/龙头/出逃/综合来看等）；"
-    "删除口语词（哈、其实、挺、这个、然后等）；删除投资建议/预测措辞（禁止词："
+    "删除口语词（其实、挺、这个、然后等）；删除所有语气词（哈、呢、哦、吧、啊、嘛、呀、啦、哟、咯、哇、嗯、呃、呗、哎等），"
+    "全篇一律不得出现任何语气词，句子直接收尾；删除投资建议/预测措辞（禁止词："
     + "、".join(FORBIDDEN) + "）；如段落所属模块对盘前催化有呼应要求，用一句客观陈述自然接入，"
     "不加「建议/可关注」等词。只输出严格 JSON（无 markdown 代码块）：{\"narration\":\"...\"}。"
 )
@@ -221,6 +239,8 @@ PREDICT_MARKERS = ("预计今日", "预计今天", "今日盘中或", "午后将
 def needs_llm(text: str, module: str, meta: dict, *, is_echo_target: bool) -> bool:
     """仅当有实际清洗/润色需求时才调用 LLM（控制成本与时长）。"""
     if hit_forbidden(text):
+        return True
+    if has_tone_words(text):
         return True
     if any(w in text for w in _COLLOQUIAL):
         return True
@@ -347,6 +367,9 @@ def rewrite_module(module: str, date: str, facts: dict, links: dict, *, use_llm:
             # 揭示触发词保护：LLM 重写可能删掉触发词 → 回退确定性 base（含触发词）
             if req and not all(t in final for t in req):
                 final = base
+            # 全片最后一句固定收束语：zjzhw 收尾段必须以「今天的复盘就到这里。」结尾
+            if module == "zjzhw" and meta["kind"] == "closing" and FINAL_LINE not in final:
+                final = scrub(final.rstrip("。！!；;，, ") + "。" + FINAL_LINE)
             if kp == echo_target and echo:
                 final = scrub(final.rstrip("。") + "。" + echo)
             cache.parent.mkdir(parents=True, exist_ok=True)
@@ -362,7 +385,7 @@ def rewrite_module(module: str, date: str, facts: dict, links: dict, *, use_llm:
     write_json(sp, script)
 
     # 同步 audio_manifest：narration/cues 重置，text_hash="" 强制重生成。
-    # manifest segment.index 与 iter_slots 顺序一致（opening→sections→closing）。
+    # manifest segment.index 与 iter_slots 顺序一致（opening→jjlive→sections→closing）。
     mp = module_data_dir(module, date) / "audio_manifest.json"
     if mp.exists():
         manifest = read_json(mp)

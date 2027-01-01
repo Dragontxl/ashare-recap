@@ -39,6 +39,8 @@ type StageProps = {
   softwareTop: number;
   lead: number;
   tail: number;
+  /** 仅全片最后一个模块为 true：结束后显示「复盘完毕」，其余模块不显示 */
+  showEnding: boolean;
 };
 
 function ModuleStage({
@@ -54,6 +56,7 @@ function ModuleStage({
   softwareTop,
   lead,
   tail,
+  showEnding,
 }: StageProps): React.JSX.Element {
   const localSegs = rebase(segments, startFrame);
   const localTrs = rebaseTransitions(transitions, startFrame);
@@ -66,6 +69,7 @@ function ModuleStage({
     tail,
     scale,
     softwareTop,
+    showEnding,
     durationInFrames: len,
     fps: 30,
     width: 1920,
@@ -134,7 +138,7 @@ export function RecapVideo(props: VideoProps): React.JSX.Element {
         overflow: 'hidden',
       }}
     >
-      {/* 开场卡 + 桥段卡 */}
+      {/* 开场卡（过渡页已全部去掉） */}
       {props.cards.map((c) => {
         const seg = props.segments.find((s) => s.cardKey === c.cardKey);
         if (!seg) return null;
@@ -151,9 +155,11 @@ export function RecapVideo(props: VideoProps): React.JSX.Element {
         );
       })}
 
-      {/* 五模块舞台（各模块自己的软件界面 + 标题栏 + 字幕 + 配音） */}
-      {modulesByStage.map((st) => {
+      {/* 五模块舞台（各模块自己的软件界面 + 标题栏 + 字幕 + 配音）；
+          仅最后一个模块结束后显示「复盘完毕」 */}
+      {modulesByStage.map((st, stageIdx) => {
         const chapter = props.chapters.find((ch) => ch.id === st.module);
+        const isLastStage = stageIdx === modulesByStage.length - 1;
         return (
           <Sequence
             key={st.module}
@@ -180,6 +186,7 @@ export function RecapVideo(props: VideoProps): React.JSX.Element {
                 softwareTop={props.softwareTop}
                 lead={props.lead}
                 tail={props.tail}
+                showEnding={isLastStage}
               />
             </ProgressContext.Provider>
           </Sequence>

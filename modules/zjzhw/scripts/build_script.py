@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """生成「总结与展望」复盘解说词 script.json（4 节 + 收尾，确定性模板，无 LLM）。
 
-4 节 = 市场情绪 + 上证分时 + 上证日K + 后市结构方向；收尾 = 风险提示与总结。
+4 节 = 市场情绪 + 上证分时 + 上证日K + 后市结构方向；收尾 = 风险提示与总结，
+并以「今天的复盘就到这里。」收束全片（全片最后一句）。
 所有数字取自 views.json（shpan/docx/新浪行情，可溯源）；不含投资建议/预测词。
 
 用法: python scripts/build_script.py --date 20261225
@@ -125,6 +126,7 @@ def build_sections(views: dict) -> dict:
         f"综合来看，{md}市场情绪呈现{headline}特征，上证指数收于{close_}点，"
         f"较前一交易日{chgword}{fmt(abs(chg))}点（{pct}%），"
         f"后市结构上，{out.get('structure', '')}。"
+        f"今天的复盘就到这里。"
     )
 
     sections = [

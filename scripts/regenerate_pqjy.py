@@ -129,7 +129,8 @@ def patch_combined(old: dict, new: dict, date: str) -> dict:
     ch_first = {c["id"]: c["voiceStart"] for c in old["chapters"]}
     total = old["durationInFrames"]
     MODULES_ORDER = ("pqjy", "jhjj", "pmfp", "lhbfp", "zjzhw")
-    MODULE_CARDS = {"pmfp": "card_03", "lhbfp": "card_04"}
+    # 所有章节过渡页已去掉，不再有桥卡单元。
+    MODULE_CARDS: dict[str, str] = {}
     pts: list[tuple[int, str]] = [(0, "开场卡+lead")]
     for m in MODULES_ORDER:
         pts.append((ch_first[m], m))

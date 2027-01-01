@@ -1,15 +1,16 @@
 # -*- coding: utf-8 -*-
-"""语音/口径质量闸门（G1–G5）。
+"""语音/口径质量闸门（G1–G6）。
 
 用法:
     python scripts/voice_gate.py --date 20261225
 
 校验点：
   G1 每段 narration 非空、长度 30–600 字（可读性）；
-  G2 总时长估算（约 4.5 字/秒 口语）落在 17–24 分钟（含桥段约 +90s）；
+  G2 总时长估算（约 4.5 字/秒 口语）落在 17–24 分钟；
   G3 段间无高相似重复（difflib ratio < 0.85）；
   G4 无超长无标点单句（> 60 字连续无标点，TTS cue 分句困难）；
-  G5 LLM 抽样复核（zjzhw 展望段 + lhbfp 收尾）：无建议/无事实冲突；LLM 失败不阻断。
+  G5 LLM 抽样复核（zjzhw 展望段 + lhbfp 收尾）：无建议/无事实冲突；LLM 失败不阻断；
+  G6 全片无语气词（嗯/啊/呢/哈/吧/哦/嘛/呀/啦…，保护专名内的字）。
 
 任一 fatal → 非 0 退出。输出 data/<date>/voice_gate_report.json。
 """
@@ -23,6 +24,7 @@ from common import (
     MODULES,
     agnes_chat,
     data_dir,
+    find_tone_words,
     module_data_dir,
     normalize_date,
     now_iso,
@@ -58,6 +60,10 @@ def collect(date: str) -> dict[str, list[dict]]:
         segs = []
         if isinstance(s.get("opening"), dict):
             segs.append({"kind": "opening", "title": s["opening"].get("title", "开场"), "text": seg_text(s["opening"])})
+        for i, j in enumerate(s.get("jjlive") or []):
+            if isinstance(j, dict):
+                segs.append({"kind": j.get("kind", "jjlive"), "title": j.get("title", f"jjlive{i}"),
+                             "text": seg_text(j)})
         for i, sec in enumerate(s.get("sections", []) or []):
             segs.append({"kind": sec.get("kind", "sec") if isinstance(sec, dict) else "sec",
                          "title": sec.get("title", str(i)) if isinstance(sec, dict) else str(i),
@@ -160,6 +166,15 @@ def check(date: str, *, use_llm: bool = True) -> dict:
             g5_detail = f"LLM 复核失败（不阻断）: {e}"
             g5_ok = True
     add("G5", "LLM 抽样复核", g5_ok, g5_detail, fatal=False)
+
+    # G6 全片无语气词（用户要求：去掉所有语气词）
+    g6 = []
+    for m in MODULES:
+        for s in narrs[m]:
+            hits = find_tone_words(s["text"])
+            if hits:
+                g6.append(f"{m}/{s['title']}={'/'.join(hits)}")
+    add("G6", "全片无语气词", not g6, f"异常 {g6 or '无'}")
 
     ok_all = all(c["ok"] for c in checks)
     report = {"date": date, "generatedAt": now_iso(), "ok": ok_all, "checks": checks}

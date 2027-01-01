@@ -14,12 +14,15 @@ export interface SubtitlesProps {
   segments: Segment[];
   transitions: Transition[];
   durationInFrames: number;
+  /** 是否在全部段落结束后显示「复盘完毕」（仅全片最后一个模块传 true） */
+  showEnding?: boolean;
 }
 
 export function Subtitles({
   segments,
   transitions,
   durationInFrames,
+  showEnding = true,
 }: SubtitlesProps): React.JSX.Element {
   const frame = useCurrentFrame();
 
@@ -53,7 +56,7 @@ export function Subtitles({
     mainText = '今日盘前要点速览';
     subText = segments[0]?.part || '';
     accent = true;
-  } else {
+  } else if (showEnding) {
     mainText = '— 复盘完毕 —';
     subText = '感谢观看';
     accent = true;
