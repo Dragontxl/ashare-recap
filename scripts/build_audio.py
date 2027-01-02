@@ -377,14 +377,17 @@ def process_module(module: str, date: str, *, voice: str, speed: float, pitch: f
 
 
 def process_card_one(date: str, card: dict, *, voice: str, speed: float, pitch: float,
-                     allow_sapi: bool, force: bool, cfg_key: str) -> dict:
+                     allow_sapi: bool, force: bool, cfg_key: str,
+                     old_text_hash: str | None = None) -> dict:
     ck = card["cardKey"]
     text = card.get("narration", "")
     th = text_hash(text)
     card_dir = data_dir(date) / "combined" / "audio"
     card_dir.mkdir(parents=True, exist_ok=True)
     local_path = card_dir / f"{ck}.mp3"
-    if not force and local_path.exists() and local_path.stat().st_size > 500:
+    # 卡片复用需同时校验文本 hash（解说词被编辑后必须重新 TTS）
+    if (not force and local_path.exists() and local_path.stat().st_size > 500
+            and old_text_hash == th):
         engine, duration, ext = "http", ffprobe_duration(local_path), "mp3"
     else:
         print(f"[audio] card {ck} {len(text)}字 → TTS", flush=True)
@@ -430,13 +433,20 @@ def main() -> int:
             order.append(("card", bridge))
     cards = (read_json(data_dir(date) / "combined" / "cards.json") or {}).get("cards", [])
     card_by_key = {c["cardKey"]: c for c in cards}
+    old_combined = read_json(data_dir(date) / "combined" / "audio_manifest.json") or {}
+    old_card_hash = {
+        s.get("cardKey"): s.get("text_hash")
+        for s in (old_combined.get("segments") or [])
+        if s.get("module") == "card" and s.get("cardKey")
+    }
 
     for kind, payload in order:
         if kind == "card":
             if payload in card_by_key:
                 global_segments.append(process_card_one(date, card_by_key[payload], voice=voice, speed=speed,
                                                         pitch=pitch, allow_sapi=allow_sapi,
-                                                        force=args.force, cfg_key=cfg_key))
+                                                        force=args.force, cfg_key=cfg_key,
+                                                        old_text_hash=old_card_hash.get(payload)))
         else:
             global_segments.extend(process_module(payload, date, voice=voice, speed=speed,
                                                   pitch=pitch, allow_sapi=allow_sapi,

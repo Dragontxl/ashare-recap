@@ -1,15 +1,7 @@
 import React, { useRef } from 'react';
 import { useCurrentFrame } from 'remotion';
 import type { Segment, Transition } from '../types';
-import { useGlobalProgress } from '../../../components/ProgressContext';
 
-function fmt(total: number, frame: number): string {
-  const f = Math.max(0, Math.min(frame, total));
-  const sec = Math.floor(f / 30);
-  const mm = String(Math.floor(sec / 60)).padStart(2, '0');
-  const ss = String(sec % 60).padStart(2, '0');
-  return `${mm}:${ss}`;
-}
 
 function ChapterChip({ index, total, text }: { index: number; total: number; text: string }): React.JSX.Element {
   const frame = useCurrentFrame();
@@ -82,7 +74,6 @@ export function TitleBar({
   durationInFrames,
 }: TitleBarProps): React.JSX.Element {
   const frame = useCurrentFrame();
-  const { globalStartFrame, globalDurationInFrames } = useGlobalProgress();
 
   // 判断当前章节：语音段内用该段，转场窗口内显示下一段
   let chapterIndex = 0;
@@ -100,12 +91,6 @@ export function TitleBar({
     chapterIndex = tr.toIndex;
     sectionTitle = segments[tr.toIndex]?.chapter ?? sectionTitle;
   }
-
-  // 整体时间：用全局起始帧 + 整片时长，而非模块内相对帧/模块时长
-  const gTotal = globalDurationInFrames || durationInFrames;
-  const gFrame = globalStartFrame + frame;
-  const now = fmt(gTotal, gFrame);
-  const total = fmt(gTotal, gTotal);
 
   return (
     <div
@@ -151,20 +136,6 @@ export function TitleBar({
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 22 }}>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            fontFamily: '"Microsoft YaHei", Arial, sans-serif',
-            fontSize: 13,
-            color: 'rgba(255,255,255,0.7)',
-          }}
-        >
-          <span>{now}</span>
-          <span style={{ opacity: 0.5 }}>/</span>
-          <span>{total}</span>
-        </div>
         <ChapterChip index={chapterIndex} total={segments.length} text={sectionTitle} />
       </div>
     </div>

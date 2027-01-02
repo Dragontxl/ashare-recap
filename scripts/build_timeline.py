@@ -70,6 +70,50 @@ def _card_segs(date: str, keys: list[str] | None = None) -> dict[str, dict]:
     return out
 
 
+def module_props_from_combined(combined: dict, m: str, date: str) -> dict:
+    """从旧 combined video_props 反推模块级 video_props（未改动模块复用）。"""
+    stage = next(s for s in combined["stages"] if s["module"] == m)
+    segs = []
+    for s in combined["segments"]:
+        if s.get("module") != m:
+            continue
+        g = dict(s)
+        g["index"] = len(segs)
+        g["voiceStart"] = s["voiceStart"] - stage["startFrame"]
+        for k in ("module", "localIndex", "globalIndex", "audioSrc"):
+            g.pop(k, None)
+        segs.append(g)
+    trs = []
+    for t in combined["transitions"]:
+        if t.get("module") != m:
+            continue
+        g = dict(t)
+        for k in ("holdStart", "scrollStart", "scrollEnd", "settleEnd", "nextStart"):
+            if k in g:
+                g[k] -= stage["startFrame"]
+        g.pop("module", None)
+        g["fromIndex"] = len(trs)
+        g["toIndex"] = len(trs) + 1
+        trs.append(g)
+    view = combined["views"].get(m, {})
+    props = {
+        "date": date,
+        "title": view.get("title") or f"{date} {m}",
+        "durationInFrames": stage["len"],
+        "fps": combined["fps"],
+        "width": combined["width"],
+        "height": combined["height"],
+        "scale": combined["scale"],
+        "softwareTop": combined["softwareTop"],
+        "segments": segs,
+        "transitions": trs,
+        "lead": stage.get("lead", 0),
+        "tail": 0,
+    }
+    props.update(view)
+    return props
+
+
 def _copy_public_assets(date: str) -> None:
     dst_base = public_dir(date)
     for m in MODULES:

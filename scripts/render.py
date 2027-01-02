@@ -32,6 +32,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from common import FPS, OUT_DIR, ROOT, data_dir, normalize_date, now_iso, public_dir, read_json, setup_stdio, write_json
+from clips import build_clip_plan, group_clips
 
 OUT_NAME = "a_share_recap.mp4"
 COMPOSITION = "RecapVideo"
@@ -222,6 +223,60 @@ def concat_units(unit_count: int, out_dir: Path, video: Path, total_frames: int)
     concat_segments([f"unit_{u:02d}" for u in range(unit_count)], out_dir, video, total_frames)
 
 
+# ---------------------------------------------------------------------------
+# 段级 clip 渲染/合并（片段复用：只重渲被改段，其余 clip 从 R2 复用）
+# ---------------------------------------------------------------------------
+
+def concat_clip_files(clip_paths: list[Path], out_dir: Path, video: Path, total_frames: int) -> None:
+    """按顺序合并 clip mp4（视频 copy + 音频重编码为连续 AAC）。"""
+    out_dir = Path(out_dir).resolve()
+    parts = [Path(p).resolve() for p in clip_paths]
+    missing = [p.name for p in parts if not p.exists()]
+    if missing:
+        raise SystemExit(f"缺少 clip 文件，无法合并: {missing}")
+    list_file = out_dir / "concat_clips.txt"
+    list_file.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts), encoding="utf-8")
+    dur = total_frames / FPS
+    video = Path(video)
+    if not video.is_absolute():
+        video = out_dir / video.name
+    cmd = ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(list_file.name),
+           "-c:v", "copy", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k",
+           "-t", f"{dur:.6f}", str(video)]
+    res = subprocess.run(cmd, cwd=str(out_dir), capture_output=True, text=True,
+                         encoding="utf-8", errors="replace")
+    list_file.unlink(missing_ok=True)
+    if res.returncode != 0:
+        raise SystemExit(f"concat clip 合并失败: {res.stderr[-2000:]}")
+
+
+def render_clip(clip: dict, props: Path, out_dir: Path, workers: int,
+                remotion_concurrency: int, browser: str | None, scale: float = 1.0) -> dict:
+    """渲染单个 clip → out/<date>/clips/<clipId>.mp4。"""
+    a, b = int(clip["frames"][0]), int(clip["frames"][1])
+    clips_dir = Path(out_dir) / "clips"
+    clips_dir.mkdir(parents=True, exist_ok=True)
+    tag = str(clip["clipId"])
+    r = render_range(a, b, tag, props, clips_dir, max(workers, 1),
+                     remotion_concurrency, browser, scale)
+    r["clip"] = tag
+    return r
+
+
+def render_clip_group(clip_ids: list[str], plan: dict, props: Path, out_dir: Path,
+                      workers: int, remotion_concurrency: int, browser: str | None,
+                      scale: float = 1.0) -> list[dict]:
+    by_id = {c["clipId"]: c for c in plan.get("clips") or []}
+    results = []
+    for cid in clip_ids:
+        clip = by_id.get(cid)
+        if not clip:
+            raise SystemExit(f"clip 计划中不存在: {cid}")
+        results.append(render_clip(clip, props, out_dir, workers, remotion_concurrency,
+                                   browser, scale))
+    return results
+
+
 def block_range(idx: int, n: int, total: int) -> tuple[int, int]:
     """第 idx 块（共 n 块）的帧区间 [start, end)，保证无缝且总和恰为 total。"""
     return idx * total // n, (idx + 1) * total // n
@@ -298,7 +353,8 @@ def extract_stills(video: Path, out_dir: Path, units: list[dict]) -> list[dict]:
 
 
 def verify_and_report(date: str, out_dir: Path, video: Path, video_props: dict,
-                      results: list[dict], cmd_log: list, report_only: bool) -> int:
+                      results: list[dict], cmd_log: list, report_only: bool,
+                      frame_tol: int = 16) -> int:
     """ffprobe 校验成片并写 render_report.json。返回退出码。"""
     info = ffprobe(video)
     fmt = info.get("format", {})
@@ -312,10 +368,10 @@ def verify_and_report(date: str, out_dir: Path, video: Path, video_props: dict,
         "video_exists": video.exists(),
         "resolution_1920x1080": f"{vs.get('width')}x{vs.get('height')}" == "1920x1080",
         "fps_30": abs(actual_fps - 30) < 0.01,
-        # -c:v copy 的 concat 在块边界（时间戳不连续）有固有帧丢失（每块 0–1 帧，
-        # 15 块最多 ~15 帧）。给 ±16 帧容差（≈0.53s）：覆盖固有丢失但不掩盖真实坏片
+        # -c:v copy 的 concat 在块/clip 边界（时间戳不连续）有固有帧丢失（每段 0–1 帧）。
+        # 容差按段数给定（默认 ±16，对应 15 块）：覆盖固有丢失但不掩盖真实坏片
         # （真坏片会差数百/上千帧）。时长由 duration_match 严格保证（±0.35s）。
-        "frame_count_match": abs(int(vs.get("nb_frames") or 0) - total) <= 16,
+        "frame_count_match": abs(int(vs.get("nb_frames") or 0) - total) <= frame_tol,
         "duration_match": abs(float(fmt.get("duration") or 0) - total / 30) < 0.35,
         "audio_present": bool(as_),
         "size_above_3mb": video.stat().st_size > 3 * 1024 * 1024,
@@ -363,6 +419,14 @@ def main() -> int:
     ap.add_argument("--debug-tag", default="debug", help="调试：输出文件名前缀")
     ap.add_argument("--still-frame", type=int, default=-1, help="调试：渲染单帧 PNG（绝对帧号）")
     ap.add_argument("--scale", type=float, default=1.0, help="输出缩放（如 0.5 加速预览）")
+    # 段级 clip 模式（片段复用：只重渲被改段）
+    ap.add_argument("--plan", default="", help="clip 计划 JSON（默认 data/<date>/clips_plan.json）")
+    ap.add_argument("--write-plan", action="store_true", help="生成 clip 计划（不渲染）")
+    ap.add_argument("--emit-matrix", action="store_true", help="配合 --write-plan：输出 clips_matrix=/clip_groups= 供 GITHUB_OUTPUT")
+    ap.add_argument("--clip-id", default="", help="只渲染指定 clip（如 pqjy_01）")
+    ap.add_argument("--clip-group", default="", help="只渲染第 i 组 clip（全量运行）")
+    ap.add_argument("--clip-groups", type=int, default=0, help="clip 分组总数（配合 --clip-group，默认 --blocks）")
+    ap.add_argument("--concat-clips", action="store_true", help="按 clip 计划合并 out/<date>/clips/*.mp4 成片并校验")
     args = ap.parse_args()
     date = normalize_date(args.date)
     props = public_dir(date) / "video_props.json"
@@ -377,6 +441,67 @@ def main() -> int:
     if not units:
         raise SystemExit("video_props 缺 units，请重跑 build_timeline.py")
     browser = args.browser_executable or os.environ.get("CHROME_BIN", "") or None
+    plan_path = Path(args.plan) if args.plan else (data_dir(date) / "clips_plan.json")
+
+    # ---- clip 计划（全量运行 prep 阶段生成；不渲染）----
+    if args.write_plan:
+        plan = build_clip_plan(video_props)
+        write_json(plan_path, plan)
+        if args.emit_matrix:
+            groups = group_clips(plan["clips"], args.blocks)
+            matrix = {"include": [{"job": f"g{i}"} for i in range(len(groups))]}
+            print("clips_matrix=" + json.dumps(matrix, ensure_ascii=False, separators=(",", ":")))
+            print(f"clip_groups={len(groups)}")
+            print(f"clips_count={len(plan['clips'])}")
+            return 0
+        print(f"[render] clip 计划已写入 {plan_path}（{len(plan['clips'])} 个 clip）")
+        return 0
+
+    # ---- clip 模式：单 clip（修改重跑矩阵）----
+    if args.clip_id:
+        plan = read_json(plan_path)
+        if not plan:
+            raise SystemExit(f"缺少 clip 计划 {plan_path}，请先运行 build_timeline.py / apply_edit.py")
+        r = render_clip_group([args.clip_id], plan, props, out_dir, max(args.workers, 1),
+                              args.remotion_concurrency, browser, args.scale)
+        write_json(out_dir / f"clip_{args.clip_id}_report.json", {
+            "date": date, "generatedAt": now_iso(), "results": r})
+        print(f"[render] clip {args.clip_id} 完成", flush=True)
+        return 0
+
+    # ---- clip 模式：全量运行按组渲染（矩阵 job 内渲染该组全部 clip）----
+    if args.clip_group != "":
+        plan = read_json(plan_path)
+        if not plan:
+            raise SystemExit(f"缺少 clip 计划 {plan_path}，请先运行 build_timeline.py")
+        n = args.clip_groups or args.blocks
+        groups = group_clips(plan["clips"], n)
+        gi = int(args.clip_group)
+        if gi < 0 or gi >= len(groups):
+            raise SystemExit(f"--clip-group {gi} 超出分组数 {len(groups)}")
+        g = groups[gi]
+        r = render_clip_group(g["clips"], plan, props, out_dir, max(args.workers, 1),
+                              args.remotion_concurrency, browser, args.scale)
+        write_json(out_dir / f"clips_group_{gi:02d}_report.json", {
+            "date": date, "generatedAt": now_iso(), "group": gi, "clips": g["clips"], "results": r})
+        print(f"[render] clip 组 {gi}（{len(g['clips'])} 个）完成", flush=True)
+        return 0
+
+    # ---- clip 模式：合并全部 clip + 校验 + 抽帧（finish job）----
+    if args.concat_clips:
+        plan = read_json(plan_path)
+        if not plan:
+            raise SystemExit(f"缺少 clip 计划 {plan_path}")
+        clip_paths = [out_dir / "clips" / f"{c['clipId']}.mp4" for c in plan["clips"]]
+        concat_clip_files(clip_paths, out_dir, video, total)
+        print(f"[render] clip 合并完成 → {video.name}", flush=True)
+        extract_stills(video, out_dir, units)
+        results = [{
+            "clip": c["clipId"], "frames": c["frames"],
+            "durationSec": round((c["frames"][1] - c["frames"][0]) / FPS, 3),
+        } for c in plan["clips"]]
+        return verify_and_report(date, out_dir, video, video_props, results, [],
+                                 report_only=False, frame_tol=16 + len(plan["clips"]))
 
     # ---- 调试：单帧 still（超快，验证布局/中文/进度条位置）----
     if args.still_frame >= 0:

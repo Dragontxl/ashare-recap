@@ -31,6 +31,12 @@ jobs:
         run: |
           echo "${{ secrets.PLATFORM_TOKEN }}" | npx wrangler secret put PLATFORM_TOKEN --name ashare-recap-admin
           echo "${{ secrets.REPO_PAT }}" | npx wrangler secret put GITHUB_PAT --name ashare-recap-admin
+          # 片段修改重跑：管理页 LLM 预览/辅助选段（未配置则管理页仅支持手写文本/CI 端生成）
+          if [ -n "${{ secrets.AGNES_API_KEY }}" ]; then
+            echo "${{ secrets.AGNES_API_KEY }}" | npx wrangler secret put AGNES_API_KEY --name ashare-recap-admin
+          fi
+          echo "${{ secrets.AGNES_BASE_URL || 'https://api.agnes-ai.cn/v1' }}" | npx wrangler secret put AGNES_BASE_URL --name ashare-recap-admin
+          echo "${{ secrets.AGNES_MODEL || 'agnes-3.0-flash' }}" | npx wrangler secret put AGNES_MODEL --name ashare-recap-admin
 
       - name: Deploy
         working-directory: web

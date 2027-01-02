@@ -18,6 +18,9 @@ type Env = {
   GITHUB_OWNER?: string;
   GITHUB_REPO?: string;
   GITHUB_PAT?: string;
+  AGNES_API_KEY?: string;
+  AGNES_BASE_URL?: string;
+  AGNES_MODEL?: string;
 };
 
 const app = new Hono<{ Bindings: Env }>();
@@ -72,6 +75,46 @@ async function github(env: Env, path: string, init?: RequestInit): Promise<any> 
   }
   return { status: res.status, body };
 }
+
+/** Agnes LLM（管理页预览/辅助选段；最终校验以 CI 端 apply_edit.py 为准） */
+async function agnesChat(env: Env, messages: any[], maxTokens = 1600): Promise<string> {
+  const key = env.AGNES_API_KEY;
+  if (!key) throw new Error('AGNES_API_KEY 未配置（Worker secrets），可改用手写文本或 CI 端生成');
+  const base = (env.AGNES_BASE_URL || 'https://api.agnes-ai.cn/v1').replace(/\/+$/, '');
+  const res = await fetch(base + '/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: env.AGNES_MODEL || 'agnes-3.0-flash',
+      messages,
+      stream: false,
+      max_tokens: maxTokens,
+      temperature: 0.3,
+      response_format: { type: 'json_object' },
+    }),
+  });
+  if (!res.ok) {
+    const t = await res.text().catch(() => '');
+    throw new Error(`LLM 调用失败 HTTP ${res.status}: ${t.slice(0, 200)}`);
+  }
+  const j: any = await res.json();
+  return j?.choices?.[0]?.message?.content || '';
+}
+
+function parseJsonLoose(text: string): any {
+  let s = (text || '').trim();
+  if (s.startsWith('```')) s = s.replace(/^```[a-zA-Z]*\s*/, '').replace(/\s*```\s*$/, '');
+  try {
+    return JSON.parse(s);
+  } catch {
+    const a = s.indexOf('{');
+    const b = s.lastIndexOf('}');
+    if (a >= 0 && b > a) return JSON.parse(s.slice(a, b + 1));
+    throw new Error('LLM 输出无法解析为 JSON');
+  }
+}
+
+const EDIT_FORBIDDEN = '明日、有望、或将、建议、可博弈、可关注、需回避、可介入、逢低、低吸、止损、操作建议、策略建议、布局、配置、建仓、加仓、减仓';
 
 /** 列举 combine/ 下对象，按日期分组 */
 async function listObjects(env: Env): Promise<Record<string, any[]>> {
@@ -180,6 +223,175 @@ app.post('/api/dispatch', async (c) => {
   });
   const ok = res.status === 204;
   return json({ ok, status: res.status, inputs }, ok ? 200 : 502);
+});
+
+// ---------------- 片段修改重跑 ----------------
+
+function workPrefix(date: string): string {
+  return `combine-work/${date}`;
+}
+
+app.get('/api/segments/:date', async (c) => {
+  if (!auth(c, c.env)) return json({ ok: false, error: 'unauthorized' }, 401);
+  const date = c.req.param('date');
+  if (!/^\d{8}$/.test(date)) return json({ ok: false, error: 'bad date' }, 400);
+  const obj = await c.env.ASHARE.get(`${PREFIX}/${date}/video_props.json`);
+  if (!obj) return json({ ok: false, error: 'not found（该日期尚未发布）' }, 404);
+  let props: any = {};
+  try {
+    props = JSON.parse(await obj.text());
+  } catch {
+    return json({ ok: false, error: 'video_props 解析失败' }, 500);
+  }
+  const fps = props.fps || 30;
+  const segments = (props.segments || []).map((s: any, i: number) => ({
+    index: typeof s.index === 'number' ? s.index : i,
+    module: s.module || '',
+    localIndex: s.module === 'card' ? 0 : (s.localIndex ?? null),
+    cardKey: s.cardKey || undefined,
+    kind: s.kind || '',
+    chapter: s.chapter || '',
+    title: s.title || '',
+    narration: s.narration || '',
+    startSec: +(((s.voiceStart || 0) / fps).toFixed(2)),
+    durationSec: +(((s.durationFrames || s.audioFrames || 0) / fps).toFixed(2)),
+  }));
+  let workReady = false;
+  try {
+    workReady = !!(await c.env.ASHARE.head(`${workPrefix(date)}/clips/manifest.json`));
+  } catch {
+    workReady = false;
+  }
+  return json({
+    ok: true,
+    date,
+    title: props.title || '',
+    durationSec: +(((props.durationInFrames || 0) / fps).toFixed(1)),
+    chapters: props.chapters || [],
+    segments,
+    workReady,
+  });
+});
+
+app.post('/api/edit/suggest', async (c) => {
+  if (!auth(c, c.env)) return json({ ok: false, error: 'unauthorized' }, 401);
+  const body: any = await c.req.json().catch(() => ({}));
+  const date = String(body?.date || '');
+  const mode = String(body?.mode || 'rewrite');
+  const instruction = String(body?.instruction || '').trim();
+  const segs = Array.isArray(body?.segments) ? body.segments : [];
+  if (!/^\d{8}$/.test(date)) return json({ ok: false, error: 'bad date' }, 400);
+  if (!instruction) return json({ ok: false, error: '请填写修改要求' }, 400);
+  if (!segs.length) return json({ ok: false, error: '没有可用的片段' }, 400);
+  try {
+    if (mode === 'select') {
+      const sys = '你是A股复盘视频的编辑助理。根据管理员的修改要求，从给定片段列表中选出需要修改的片段（可多选，只选真正相关的）。只输出严格 JSON：{"picks":[{"module":"pqjy","localIndex":0,"reason":"..."}]}。';
+      const list = segs.map((s: any) => ({
+        module: s.module, localIndex: s.localIndex, title: s.title, kind: s.kind,
+        narration: String(s.narration || '').slice(0, 180),
+      }));
+      const content = await agnesChat(c.env, [
+        { role: 'system', content: sys },
+        { role: 'user', content: `修改要求：${instruction}\n片段列表：\n${JSON.stringify(list, null, 2)}` },
+      ]);
+      const obj = parseJsonLoose(content);
+      const picks = Array.isArray(obj.picks) ? obj.picks : [];
+      return json({
+        ok: true, mode: 'select',
+        picks: picks.map((p: any) => ({
+          module: String(p.module || ''), localIndex: p.localIndex ?? null, reason: String(p.reason || ''),
+        })),
+      });
+    }
+    const sys = '你是A股复盘的文字编辑。按管理员要求改写给定段落的解说词：保留全部数字、股票名、板块名、时间点与揭示触发词；删除口语词与语气词；禁止投资建议/预测措辞（禁用词：' + EDIT_FORBIDDEN + '）。只输出严格 JSON：{"edits":[{"module":"...","localIndex":0,"narration":"..."}]}。';
+    const list = segs.map((s: any) => ({
+      module: s.module, localIndex: s.localIndex, title: s.title, kind: s.kind, narration: s.narration,
+    }));
+    const content = await agnesChat(c.env, [
+      { role: 'system', content: sys },
+      { role: 'user', content: `修改要求：${instruction}\n待修改片段（只改这些段，其余不动）：\n${JSON.stringify(list, null, 2)}` },
+    ]);
+    const obj = parseJsonLoose(content);
+    const edits = Array.isArray(obj.edits) ? obj.edits : [];
+    const drafts = edits
+      .map((e: any) => ({ module: String(e.module || ''), localIndex: e.localIndex ?? null, narration: String(e.narration || '') }))
+      .filter((e: any) => e.narration);
+    return json({ ok: true, mode: 'rewrite', drafts });
+  } catch (e: any) {
+    return json({ ok: false, error: String(e?.message || e) }, 502);
+  }
+});
+
+app.post('/api/edit/rerun', async (c) => {
+  if (!auth(c, c.env)) return json({ ok: false, error: 'unauthorized' }, 401);
+  const body: any = await c.req.json().catch(() => ({}));
+  const date = String(body?.date || '');
+  if (!/^\d{8}$/.test(date)) return json({ ok: false, error: 'bad date' }, 400);
+  const rawEdits = Array.isArray(body?.edits) ? body.edits : [];
+  const edits = rawEdits.map((e: any) => {
+    const out: any = { module: String(e.module || ''), localIndex: Number(e.localIndex ?? 0) };
+    if (e.cardKey) out.cardKey = String(e.cardKey);
+    if (e.mode === 'llm') {
+      out.mode = 'llm';
+      out.instruction = String(e.instruction || '');
+    } else {
+      out.mode = 'text';
+      out.text = String(e.text || '');
+    }
+    return out;
+  }).filter((e: any) => e.module && (e.mode === 'llm' ? e.instruction.trim() : e.text.trim()));
+  if (!edits.length) return json({ ok: false, error: '没有有效的修改（请勾选片段并填写修改稿或要求）' }, 400);
+  const editId = 'e' + Date.now().toString(36) + Math.random().toString(16).slice(2, 6);
+  const edit = {
+    date, editId, createdAt: new Date().toISOString(), actor: 'admin',
+    force: !!body?.force, instruction: String(body?.instruction || ''), edits,
+  };
+  await c.env.ASHARE.put(`${workPrefix(date)}/edits/${editId}.json`, JSON.stringify(edit, null, 2), {
+    httpMetadata: { contentType: 'application/json' },
+  });
+  const res = await github(c.env, '/actions/workflows/daily-recap.yml/dispatches', {
+    method: 'POST',
+    body: JSON.stringify({ ref: 'main', inputs: { date, edit_key: editId, publish: 'true' } }),
+  });
+  const ok = res.status === 204;
+  return json({ ok, status: res.status, editId, edits: edits.length }, ok ? 200 : 502);
+});
+
+app.get('/api/edits/:date', async (c) => {
+  if (!auth(c, c.env)) return json({ ok: false, error: 'unauthorized' }, 401);
+  const date = c.req.param('date');
+  if (!/^\d{8}$/.test(date)) return json({ ok: false, error: 'bad date' }, 400);
+  const list = await c.env.ASHARE.list({ prefix: `${workPrefix(date)}/edits/`, limit: 200 });
+  const items: any[] = [];
+  for (const obj of list.objects) {
+    if (!obj.key.endsWith('.json') || obj.key.endsWith('.report.json')) continue;
+    try {
+      const reqObj = await c.env.ASHARE.get(obj.key);
+      if (!reqObj) continue;
+      const req = JSON.parse(await reqObj.text());
+      const repObj = await c.env.ASHARE.get(obj.key.replace(/\.json$/, '.report.json'));
+      let report: any = null;
+      if (repObj) {
+        try {
+          report = JSON.parse(await repObj.text());
+        } catch {
+          report = null;
+        }
+      }
+      items.push({
+        editId: req.editId || obj.key.split('/').pop()?.replace(/\.json$/, ''),
+        createdAt: req.createdAt || '',
+        instruction: req.instruction || '',
+        force: !!req.force,
+        edits: (req.edits || []).map((e: any) => ({ module: e.module, localIndex: e.localIndex, mode: e.mode })),
+        report,
+      });
+    } catch {
+      /* skip broken */
+    }
+  }
+  items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  return json({ ok: true, edits: items.slice(0, 20) });
 });
 
 app.get('/api/runs', async (c) => {
@@ -296,6 +508,7 @@ h1{font-size:22px;margin-bottom:4px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
 input,select,button{background:#241209;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:9px 12px;font-size:14px}
+textarea{background:#241209;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:13px;font-family:inherit;resize:vertical}
 button{background:linear-gradient(90deg,#ea580c,#c2410c);border:none;cursor:pointer;font-weight:600}
 button:hover{filter:brightness(1.1)}
 button.ghost{background:transparent;border:1px solid var(--line);color:var(--fg)}
@@ -347,6 +560,29 @@ th{color:var(--dim);font-weight:600}
       <button id="dispatchBtn">触发运行</button>
       <span class="err" id="dispatchMsg"></span>
     </div>
+  </div>
+
+  <div class="card">
+    <div class="sub">片段修改重跑（只改被选中片段，其余片段复用；可 LLM 辅助生成修改稿）</div>
+    <div class="row">
+      <select id="editDate"></select>
+      <button class="ghost sm" id="loadSegBtn">加载片段</button>
+      <span class="err" id="editMsg"></span>
+    </div>
+    <div id="segWrap" class="hidden" style="margin-top:12px">
+      <div class="row" style="margin-bottom:8px">
+        <input id="editInstruction" placeholder="修改要求（如：把涨停家数改为XX、语气更客观…）" style="flex:1;min-width:260px">
+        <button class="ghost sm" id="suggestBtn">LLM 生成修改稿</button>
+        <button class="ghost sm" id="selectBtn">LLM 帮我选段</button>
+      </div>
+      <div class="row" style="margin-bottom:8px">
+        <label><input type="checkbox" id="editForce"> 强制通过事实/触发词校验</label>
+        <button id="rerunBtn">提交重跑</button>
+        <span class="sub" id="editWorkHint" style="margin:0"></span>
+      </div>
+      <div id="segTableWrap" style="max-height:60vh;overflow:auto"></div>
+    </div>
+    <div id="editHistory" style="margin-top:10px"></div>
   </div>
 
   <div class="card">
@@ -409,6 +645,7 @@ async function load(){
     $('#runsTable tbody').innerHTML=(o.runs||[]).map(runRow).join('');
     const dates=o.dates||[];
     $('#articleDate').innerHTML=dates.map(d=>\`<option value="\${d}">\${d}</option>\`).join('');
+    $('#editDate').innerHTML=dates.map(d=>\`<option value="\${d}">\${d}</option>\`).join('');
     $('#published').innerHTML=(o.published||[]).map(p=>\`
       <div class="item">
         <span class="tag">\${p.date}</span>
@@ -449,6 +686,105 @@ async function retention(){
   alert('已清理，删除：'+(r.deleted||[]).join(', ')||'无');
   load();
 }
+let segData=[];
+function escHtml(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+async function loadSegments(){
+  const d=$('#editDate').value;
+  if(!d){$('#editMsg').textContent='请先选择日期';return;}
+  $('#editMsg').textContent='加载中…';
+  const r=await api('/api/segments/'+d);
+  if(!r.ok){$('#editMsg').textContent=r.error||'加载失败';return;}
+  segData=r.segments||[];
+  $('#editMsg').textContent='';
+  $('#editWorkHint').textContent=r.workReady?'':'（该日期尚无复用工作区，首次修改需先完整生成一次）';
+  $('#segWrap').classList.remove('hidden');
+  renderSegTable();
+  loadEditHistory(d);
+}
+function renderSegTable(){
+  const rows=segData.map(function(s,i){
+    const key=s.module+(s.module==='card'?'':'#'+s.localIndex);
+    const meta='<div class="mono">'+escHtml(key)+'</div><div class="sub" style="margin:0">'+escHtml(s.chapter||'')+' · '+escHtml(s.kind||'')+'</div>';
+    const title='<div>'+escHtml(s.title||'')+'</div><div class="sub" style="margin:0">'+s.durationSec+'s</div>';
+    const nar='<textarea class="segText" data-i="'+i+'" rows="2" style="width:100%;min-height:44px">'+escHtml(s.narration)+'</textarea>';
+    return '<tr><td><input type="checkbox" class="segChk" data-i="'+i+'"></td><td>'+meta+'</td><td>'+title+'</td><td>'+nar+'</td></tr>';
+  }).join('');
+  $('#segTableWrap').innerHTML='<table class="segTable"><thead><tr><th></th><th>片段</th><th>章节/标题</th><th>解说词（可编辑）</th></tr></thead><tbody>'+rows+'</tbody></table>';
+}
+function checkedSegs(){
+  const out=[];
+  document.querySelectorAll('.segChk:checked').forEach(function(cb){out.push(+cb.dataset.i);});
+  return out;
+}
+async function llmSuggest(){
+  const d=$('#editDate').value, ins=$('#editInstruction').value.trim();
+  if(!ins){$('#editMsg').textContent='请先填写修改要求';return;}
+  const idx=checkedSegs();
+  if(!idx.length){$('#editMsg').textContent='请先勾选要修改的片段';return;}
+  const segs=idx.map(function(i){const s=segData[i];return {module:s.module,localIndex:s.localIndex,cardKey:s.cardKey,title:s.title,kind:s.kind,chapter:s.chapter,narration:s.narration};});
+  $('#editMsg').textContent='LLM 生成中…';
+  const r=await api('/api/edit/suggest',{method:'POST',body:JSON.stringify({date:d,mode:'rewrite',instruction:ins,segments:segs})});
+  if(!r.ok){$('#editMsg').textContent=r.error||'生成失败';return;}
+  let n=0;
+  (r.drafts||[]).forEach(function(dr){
+    const i=segData.findIndex(function(s){return s.module===dr.module && (s.module==='card'||s.localIndex===dr.localIndex);});
+    if(i>=0){const ta=document.querySelector('.segText[data-i="'+i+'"]');if(ta)ta.value=dr.narration;const cb=document.querySelector('.segChk[data-i="'+i+'"]');if(cb)cb.checked=true;n++;}
+  });
+  $('#editMsg').textContent=n?('已生成 '+n+' 段草稿，可继续编辑后提交'):'LLM 未返回可用草稿';
+}
+async function llmSelect(){
+  const d=$('#editDate').value, ins=$('#editInstruction').value.trim();
+  if(!ins){$('#editMsg').textContent='请先填写修改要求';return;}
+  $('#editMsg').textContent='LLM 选段中…';
+  const segs=segData.map(function(s){return {module:s.module,localIndex:s.localIndex,title:s.title,kind:s.kind,chapter:s.chapter,narration:s.narration};});
+  const r=await api('/api/edit/suggest',{method:'POST',body:JSON.stringify({date:d,mode:'select',instruction:ins,segments:segs})});
+  if(!r.ok){$('#editMsg').textContent=r.error||'选段失败';return;}
+  document.querySelectorAll('.segChk').forEach(function(cb){cb.checked=false;});
+  let n=0;
+  (r.picks||[]).forEach(function(p){
+    const i=segData.findIndex(function(s){return s.module===p.module && (s.module==='card'||s.localIndex===p.localIndex);});
+    if(i>=0){const cb=document.querySelector('.segChk[data-i="'+i+'"]');if(cb){cb.checked=true;n++;}}
+  });
+  $('#editMsg').textContent=n?('已选中 '+n+' 段，请填写/生成修改稿后提交'):'LLM 未选中任何片段';
+}
+async function submitEdit(){
+  const d=$('#editDate').value, ins=$('#editInstruction').value.trim();
+  const idx=checkedSegs();
+  const edits=[];
+  idx.forEach(function(i){
+    const s=segData[i];
+    const ta=document.querySelector('.segText[data-i="'+i+'"]');
+    const val=ta?ta.value.trim():'';
+    const e={module:s.module,localIndex:s.localIndex};
+    if(s.module==='card'&&s.cardKey)e.cardKey=s.cardKey;
+    if(val && val!==String(s.narration||'').trim()){e.mode='text';e.text=val;}
+    else if(ins){e.mode='llm';e.instruction=ins;}
+    edits.push(e);
+  });
+  if(!edits.length){$('#editMsg').textContent='请勾选片段并填写修改稿或修改要求';return;}
+  if(!confirm('确认提交片段修改重跑？将只重渲被修改的片段，其余复用。'))return;
+  $('#editMsg').textContent='提交中…';
+  const r=await api('/api/edit/rerun',{method:'POST',body:JSON.stringify({date:d,instruction:ins,force:$('#editForce').checked,edits:edits})});
+  if(r.ok){$('#editMsg').textContent='已触发重跑（'+r.editId+'）';loadEditHistory(d);load();}
+  else $('#editMsg').textContent=r.error||('提交失败（'+r.status+'）');
+}
+async function loadEditHistory(d){
+  try{
+    const r=await api('/api/edits/'+d);
+    if(!r.ok||!r.edits||!r.edits.length){$('#editHistory').innerHTML='';return;}
+    const rows=r.edits.map(function(e){
+      const rep=e.report;
+      const st=rep?('<span class="status-ok">完成</span> · 重渲 '+escHtml((rep.renderedClips||[]).join(',')||'-')+' · 复用 '+((rep.reusedClips||[]).length)):'<span class="tag tmp">处理中/未完成</span>';
+      const segsTxt=(e.edits||[]).map(function(x){return x.module+(x.module==='card'?'':'#'+x.localIndex);}).join(', ');
+      return '<div class="item"><span class="tag mono">'+escHtml(e.editId)+'</span><span class="sub" style="margin:0">'+escHtml(segsTxt)+'</span><span>'+st+'</span><span class="sub" style="margin:0">'+escHtml(e.createdAt)+'</span></div>';
+    }).join('');
+    $('#editHistory').innerHTML='<div class="sub">修改历史</div>'+rows;
+  }catch(err){}
+}
+$('#loadSegBtn').onclick=loadSegments;
+$('#suggestBtn').onclick=llmSuggest;
+$('#selectBtn').onclick=llmSelect;
+$('#rerunBtn').onclick=submitEdit;
 $('#loginBtn').onclick=doLogin;
 $('#p').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
 $('#dispatchBtn').onclick=dispatch;

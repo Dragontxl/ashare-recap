@@ -1,15 +1,7 @@
 import React from 'react';
 import { useCurrentFrame } from 'remotion';
 import type { Segment, Transition } from '../types';
-import { useGlobalProgress } from '../../../components/ProgressContext';
 
-function fmt(total: number, frame: number): string {
-  const f = Math.max(0, Math.min(frame, total));
-  const sec = Math.floor(f / 30);
-  const mm = String(Math.floor(sec / 60)).padStart(2, '0');
-  const ss = String(sec % 60).padStart(2, '0');
-  return `${mm}:${ss}`;
-}
 
 export interface SubtitlesProps {
   segments: Segment[];
@@ -26,7 +18,6 @@ export function Subtitles({
   showEnding = true,
 }: SubtitlesProps): React.JSX.Element {
   const frame = useCurrentFrame();
-  const { globalStartFrame, globalDurationInFrames } = useGlobalProgress();
 
   let segIdx = -1;
   let local = 0;
@@ -62,13 +53,6 @@ export function Subtitles({
     subText = '感谢观看';
     accent = true;
   }
-
-  // 整体进度：用全局起始帧 + 整片时长，而非模块内相对帧/模块时长
-  const gTotal = globalDurationInFrames || durationInFrames;
-  const gFrame = globalStartFrame + frame;
-  const progress = Math.max(0, Math.min(1, gFrame / Math.max(1, gTotal)));
-  const now = fmt(gTotal, gFrame);
-  const total = fmt(gTotal, gTotal);
 
   return (
     <div
@@ -117,55 +101,6 @@ export function Subtitles({
         {mainText}
       </div>
 
-      {/* 底部进度条 + 计数 */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 18,
-          marginTop: 14,
-          width: 1180,
-        }}
-      >
-        <span
-          style={{
-            fontFamily: '"Microsoft YaHei", Arial, sans-serif',
-            fontSize: 13,
-            color: 'rgba(255,255,255,0.75)',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {now}
-        </span>
-        <div
-          style={{
-            flex: 1,
-            height: 6,
-            borderRadius: 3,
-            background: 'rgba(255,255,255,0.14)',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              width: `${progress * 100}%`,
-              height: '100%',
-              borderRadius: 3,
-              background: 'linear-gradient(90deg, #fb923c 0%, #ea580c 100%)',
-            }}
-          />
-        </div>
-        <span
-          style={{
-            fontFamily: '"Microsoft YaHei", Arial, sans-serif',
-            fontSize: 13,
-            color: 'rgba(255,255,255,0.75)',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {total}
-        </span>
-      </div>
     </div>
   );
 }

@@ -79,21 +79,30 @@ def list_existing_dates(s3, bucket: str) -> list[str]:
     return sorted(dates)
 
 
-def delete_keys(s3, bucket: str, date: str, dry: bool) -> int:
+def delete_prefix(s3, bucket: str, prefix: str, dry: bool) -> int:
     n = 0
     paginator = s3.get_paginator("list_objects_v2")
-    for page in paginator.paginate(Bucket=bucket, Prefix=f"{PREFIX}/{date}/"):
+    for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
         keys = [o["Key"] for o in page.get("Contents", [])]
         if not keys:
             continue
         if dry:
-            print(f"  [dry] delete {len(keys)} keys under {PREFIX}/{date}/")
+            print(f"  [dry] delete {len(keys)} keys under {prefix}")
             n += len(keys)
             continue
         s3.delete_objects(Bucket=bucket, Delete={"Objects": [{"Key": k} for k in keys]})
-        print(f"  [delete] {PREFIX}/{date}/ ({len(keys)} keys)")
+        print(f"  [delete] {prefix} ({len(keys)} keys)")
         n += len(keys)
     return n
+
+
+def delete_keys(s3, bucket: str, date: str, dry: bool) -> int:
+    return delete_prefix(s3, bucket, f"{PREFIX}/{date}/", dry)
+
+
+def delete_work_keys(s3, bucket: str, date: str, dry: bool) -> int:
+    """清理片段重跑工作区（combine-work/<date>/）。"""
+    return delete_prefix(s3, bucket, f"combine-work/{date}/", dry)
 
 
 def main() -> int:
@@ -137,7 +146,8 @@ def main() -> int:
         _upload(s3, bucket, f"{base}/render_report.json", render_rep, dry, "application/json")
     # 校验报告（管理页 /api/reports/<date>/<name>）
     for name in ("consistency_report.json", "voice_gate_report.json",
-                 "article_report.json", "links_report.json", "rewrite_report.json"):
+                 "article_report.json", "links_report.json", "rewrite_report.json",
+                 "edit_report.json"):
         p = data_dir(date) / name
         if p.exists():
             _upload(s3, bucket, f"{base}/{name}", p, dry, "application/json")
@@ -149,6 +159,7 @@ def main() -> int:
     for d in plan["delete"]:
         if d != date:  # 本次上传日期始终保留（历史回补延迟清理）
             delete_keys(s3, bucket, d, dry)
+            delete_work_keys(s3, bucket, d, dry)
 
     # index.json
     keep_dates = sorted(plan["keep"])

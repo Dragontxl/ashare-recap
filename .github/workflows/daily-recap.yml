@@ -28,6 +28,10 @@ on:
         description: '复用此 run 的 prep 资产（跳过 LLM/TTS；如 52659008600）'
         required: false
         default: ''
+      edit_key:
+        description: '片段修改重跑：编辑请求 ID（R2 combine-work/<date>/edits/<id>.json；留空=正常生成）'
+        required: false
+        default: ''
 
 concurrency:
   group: daily-recap
@@ -62,7 +66,11 @@ jobs:
       R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
       CHROME_BIN: /usr/bin/google-chrome-stable
     outputs:
-      date: ${{ steps.run.outputs.date || steps.resume.outputs.date }}
+      date: ${{ steps.run.outputs.date || steps.resume.outputs.date || steps.edit.outputs.date }}
+      edit_mode: ${{ steps.edit_run.outputs.edit_mode || 'false' }}
+      clips_matrix: ${{ steps.edit_run.outputs.clips_matrix || steps.plan.outputs.clips_matrix }}
+      clips_count: ${{ steps.edit_run.outputs.clips_count || steps.plan.outputs.clips_count || '0' }}
+      clip_groups: ${{ steps.plan.outputs.clip_groups || '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -115,9 +123,33 @@ jobs:
           CHROME_BIN=${CHROME_BIN:-/usr/bin/google-chrome-stable}
           EOF
 
+      # ---- 片段修改重跑（edit_key 非空）：下载工作区 → 应用编辑 → 生成重渲染 clip 矩阵 ----
+      - name: Fetch prep work bundle (edit mode)
+        id: edit
+        if: ${{ inputs.edit_key != '' }}
+        shell: bash
+        run: |
+          DATE="${{ github.event.inputs.date }}"
+          if [ -z "$DATE" ]; then echo "edit_key 模式必须提供 date"; exit 1; fi
+          echo "date=$DATE" >> "$GITHUB_OUTPUT"
+          python -X utf8 scripts/work_store.py fetch-prep --date "$DATE"
+          python -X utf8 scripts/work_store.py fetch-manifest --date "$DATE" --out "data/$DATE/old_manifest.json"
+          python -X utf8 scripts/work_store.py fetch-edit --date "$DATE" --edit-id "${{ inputs.edit_key }}" --out "data/$DATE/edit_request.json"
+
+      - name: Apply segment edit
+        id: edit_run
+        if: ${{ inputs.edit_key != '' }}
+        shell: bash
+        run: |
+          DATE="${{ github.event.inputs.date }}"
+          python -X utf8 scripts/apply_edit.py --date "$DATE" \
+            --edit "data/$DATE/edit_request.json" \
+            --edit-id "${{ inputs.edit_key }}" \
+            --old-manifest "data/$DATE/old_manifest.json"
+
       - name: Run pipeline (gate→timeline)
         id: run
-        if: ${{ inputs.resume_from_run == '' }}
+        if: ${{ inputs.resume_from_run == '' && inputs.edit_key == '' }}
         shell: bash
         run: |
           DATE="${{ github.event.inputs.date }}"
@@ -131,7 +163,7 @@ jobs:
       # 复用历史 prep（如 LLM 限流时）：从 resume_from_run 下载完整 prep-<date>，
       # 跳过 LLM/TTS；下面 Upload prep assets 会把它透传为本 run 的 prep-<date>。
       - name: Resume prep from run
-        if: ${{ inputs.resume_from_run != '' }}
+        if: ${{ inputs.resume_from_run != '' && inputs.edit_key == '' }}
         uses: actions/download-artifact@v4
         with:
           name: prep-${{ github.event.inputs.date }}
@@ -141,20 +173,46 @@ jobs:
 
       - name: Emit resume date
         id: resume
-        if: ${{ inputs.resume_from_run != '' }}
+        if: ${{ inputs.resume_from_run != '' && inputs.edit_key == '' }}
         shell: bash
         run: |
           echo "date=${{ github.event.inputs.date }}" >> "$GITHUB_OUTPUT"
           echo "[prep] 复用 run ${{ inputs.resume_from_run }} 的 prep-${{ github.event.inputs.date }}"
 
+      # ---- 生成 clip 计划（全量运行：段级渲染分组矩阵，供 render-blocks 使用）----
+      - name: Plan clips (full run)
+        id: plan
+        if: ${{ inputs.edit_key == '' }}
+        shell: bash
+        run: |
+          DATE="${{ steps.run.outputs.date || steps.resume.outputs.date }}"
+          if [ -f "public/data/$DATE/video_props.json" ]; then
+            python -X utf8 scripts/render.py --date "$DATE" --write-plan --emit-matrix \
+              --blocks "${RECAP_BLOCKS}" >> "$GITHUB_OUTPUT"
+          else
+            echo "clips_matrix={\"include\":[]}" >> "$GITHUB_OUTPUT"
+            echo "clips_count=0" >> "$GITHUB_OUTPUT"
+            echo "[prep] 未生成 video_props（可能非交易日/gate_only），跳过 clip 计划"
+          fi
+
+      # ---- 工作区落盘 R2（prep.zip：供后续片段修改重跑复用）----
+      - name: Upload work bundle (prep.zip)
+        shell: bash
+        run: |
+          DATE="${{ steps.run.outputs.date || steps.resume.outputs.date || steps.edit.outputs.date }}"
+          if [ -n "$DATE" ] && [ -f "public/data/$DATE/video_props.json" ]; then
+            python -X utf8 scripts/work_store.py pack-prep --date "$DATE" --out "$RUNNER_TEMP/prep.zip"
+          else
+            echo "[prep] 无 video_props，跳过 prep.zip 上传"
+          fi
       - name: Upload prep assets
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: prep-${{ steps.run.outputs.date || steps.resume.outputs.date }}
+          name: prep-${{ steps.run.outputs.date || steps.resume.outputs.date || steps.edit.outputs.date }}
           path: |
-            public/data/${{ steps.run.outputs.date || steps.resume.outputs.date }}/
-            data/${{ steps.run.outputs.date || steps.resume.outputs.date }}/
+            public/data/${{ steps.run.outputs.date || steps.resume.outputs.date || steps.edit.outputs.date }}/
+            data/${{ steps.run.outputs.date || steps.resume.outputs.date || steps.edit.outputs.date }}/
           if-no-files-found: error
           retention-days: 2
 
@@ -200,12 +258,13 @@ jobs:
 
   render-blocks:
     needs: [prep, setup-env]
+    if: ${{ needs.prep.outputs.clips_count != '0' && needs.prep.outputs.clips_count != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        block: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        target: ${{ fromJSON(needs.prep.outputs.clips_matrix) }}
     env:
       PYTHONPATH: scripts
     steps:
@@ -262,26 +321,37 @@ jobs:
           name: prep-${{ needs.prep.outputs.date }}
           path: .
 
-      - name: Render block
+      - name: Render clip target
         shell: bash
         run: |
-          python -X utf8 scripts/render.py --date "${{ needs.prep.outputs.date }}" \
-            --block-idx ${{ matrix.block }} --blocks ${{ env.RECAP_BLOCKS }} \
-            --workers 3 --remotion-concurrency 2
+          DATE="${{ needs.prep.outputs.date }}"
+          JOB="${{ matrix.target.job }}"
+          if [ "${{ needs.prep.outputs.edit_mode }}" = "true" ]; then
+            # 片段修改重跑：只渲染被改段的那一个 clip
+            python -X utf8 scripts/render.py --date "$DATE" \
+              --clip-id "$JOB" --plan "data/$DATE/edit_plan.json" \
+              --workers 3 --remotion-concurrency 2
+          else
+            # 全量运行：渲染第 i 组 clip（每组若干段，均衡帧数）
+            python -X utf8 scripts/render.py --date "$DATE" \
+              --clip-group "${JOB#g}" --clip-groups ${{ needs.prep.outputs.clip_groups }} \
+              --plan "data/$DATE/clips_plan.json" \
+              --workers 3 --remotion-concurrency 2
+          fi
 
-      - name: Upload block
+      - name: Upload clip(s)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: block-${{ needs.prep.outputs.date }}-${{ matrix.block }}
-          path: |
-            out/${{ needs.prep.outputs.date }}/
+          name: clip-${{ needs.prep.outputs.date }}-${{ matrix.target.job }}
+          path: out/${{ needs.prep.outputs.date }}/clips/
           if-no-files-found: ignore
           retention-days: 2
 
   finish:
     # 需同时声明 prep（直接依赖），否则 needs.prep.outputs.date 为空（needs 上下文只含直接依赖）
     needs: [render-blocks, prep]
+    if: ${{ !failure() && !cancelled() && needs.prep.outputs.clips_count != '0' && needs.prep.outputs.clips_count != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -312,23 +382,44 @@ jobs:
           name: prep-${{ needs.prep.outputs.date }}
           path: .
 
-      - name: Download all blocks
+      - name: Download rendered clips
         uses: actions/download-artifact@v4
         with:
-          pattern: block-${{ needs.prep.outputs.date }}-*
-          path: out/${{ needs.prep.outputs.date }}
+          pattern: clip-${{ needs.prep.outputs.date }}-*
+          path: out/${{ needs.prep.outputs.date }}/clips
           merge-multiple: true
 
-      - name: Concat + verify
+      - name: Fetch reused clips from R2 (edit mode)
+        if: ${{ needs.prep.outputs.edit_mode == 'true' }}
         shell: bash
         run: |
-          python -X utf8 scripts/render.py --date "${{ needs.prep.outputs.date }}" \
-            --concat-blocks --blocks ${{ env.RECAP_BLOCKS }}
+          python -X utf8 scripts/work_store.py fetch-clips \
+            --date "${{ needs.prep.outputs.date }}" \
+            --plan "data/${{ needs.prep.outputs.date }}/edit_plan.json"
+
+      - name: Concat clips + verify
+        shell: bash
+        run: |
+          DATE="${{ needs.prep.outputs.date }}"
+          if [ "${{ needs.prep.outputs.edit_mode }}" = "true" ]; then
+            PLAN="data/$DATE/edit_plan.json"
+          else
+            PLAN="data/$DATE/clips_plan.json"
+          fi
+          python -X utf8 scripts/render.py --date "$DATE" --concat-clips --plan "$PLAN"
 
       - name: Publish R2
         shell: bash
         run: |
-          python -X utf8 scripts/publish_r2.py --date "${{ needs.prep.outputs.date }}"
+          DATE="${{ needs.prep.outputs.date }}"
+          python -X utf8 scripts/publish_r2.py --date "$DATE"
+          if [ "${{ needs.prep.outputs.edit_mode }}" = "true" ]; then
+            PLAN="data/$DATE/edit_plan.json"
+          else
+            PLAN="data/$DATE/clips_plan.json"
+          fi
+          # 片段级工作区落盘（clips + manifest，供下次修改重跑复用）
+          python -X utf8 scripts/work_store.py publish-clips --date "$DATE" --plan "$PLAN"
 
       - name: Upload report
         if: always()
