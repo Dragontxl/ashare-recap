@@ -264,7 +264,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(needs.prep.outputs.clips_matrix) }}
+        target: ${{ fromJSON(needs.prep.outputs.clips_matrix).include }}
     env:
       PYTHONPATH: scripts
     steps:
