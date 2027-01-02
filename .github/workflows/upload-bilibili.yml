@@ -1,0 +1,180 @@
+name: 上传B站
+
+# 手动上传（管理页 / GitHub 页面）或 daily-recap 自动上传（bili_upload=true 时调用）。
+# 视频来自 R2 combine/<date>/a_share_recap.mp4；Cookie 复用 one_minute_recap/.bili_cookies.json；
+# 封面为视频首帧；简介由 LLM 根据当日文字稿总结；其余设置（标签/分区资讯/AI声明/可见性）与 one_minute_recap 一致。
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: '交易日 YYYYMMDD'
+        required: true
+        type: string
+      title:
+        description: '标题（留空 = 自动生成「YYYY年M月D日A股详细复盘」）'
+        required: false
+        default: ''
+        type: string
+      tags:
+        description: '标签（逗号分隔）'
+        required: false
+        default: '股市,A股,复盘'
+        type: string
+      visibility:
+        description: '可见性 public/private'
+        required: false
+        default: public
+        type: string
+      video_key:
+        description: 'R2 视频 key（留空 = combine/<date>/a_share_recap.mp4）'
+        required: false
+        default: ''
+        type: string
+      cookies_key:
+        description: 'R2 B站 Cookie key'
+        required: false
+        default: 'one_minute_recap/.bili_cookies.json'
+        type: string
+      desc:
+        description: '简介（留空 = LLM 自动总结）'
+        required: false
+        default: ''
+        type: string
+  workflow_call:
+    inputs:
+      date:
+        required: true
+        type: string
+      title:
+        required: false
+        default: ''
+        type: string
+      tags:
+        required: false
+        default: '股市,A股,复盘'
+        type: string
+      visibility:
+        required: false
+        default: public
+        type: string
+      video_key:
+        required: false
+        default: ''
+        type: string
+      cookies_key:
+        required: false
+        default: 'one_minute_recap/.bili_cookies.json'
+        type: string
+      desc:
+        required: false
+        default: ''
+        type: string
+
+concurrency:
+  group: bili-upload
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TZ: Asia/Shanghai
+      PYTHONPATH: scripts
+      CHROME_BIN: /usr/bin/google-chrome-stable
+      AGNES_API_KEY: ${{ secrets.AGNES_API_KEY }}
+      AGNES_BACKUP_API_KEY: ${{ secrets.AGNES_BACKUP_API_KEY }}
+      AGNES_BASE_URL: ${{ secrets.AGNES_BASE_URL }}
+      AGNES_MODEL: ${{ secrets.AGNES_MODEL }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+
+      - name: System deps (ffmpeg + Chrome + fonts)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-cjk
+          wget -q -O /tmp/google-chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /tmp/google-chrome.deb || true
+          sudo apt-get install -f -y
+          sudo fc-cache -f
+          google-chrome-stable --version
+
+      - name: Python deps
+        run: pip install -r requirements.txt
+
+      - name: Prep (下载视频/Cookie/文字稿 + 首帧封面 + LLM 简介)
+        id: prep
+        env:
+          IN_DATE: ${{ inputs.date }}
+          IN_TITLE: ${{ inputs.title }}
+          IN_VIDEO_KEY: ${{ inputs.video_key }}
+          IN_COOKIES_KEY: ${{ inputs.cookies_key }}
+          IN_DESC: ${{ inputs.desc }}
+        run: |
+          OUT="$RUNNER_TEMP/bili"
+          mkdir -p "$OUT"
+          ARGS=(--date "$IN_DATE" --out-dir "$OUT")
+          if [ -n "$IN_TITLE" ]; then ARGS+=(--title "$IN_TITLE"); fi
+          if [ -n "$IN_VIDEO_KEY" ]; then ARGS+=(--video-key "$IN_VIDEO_KEY"); fi
+          if [ -n "$IN_COOKIES_KEY" ]; then ARGS+=(--cookies-key "$IN_COOKIES_KEY"); fi
+          if [ -n "$IN_DESC" ]; then ARGS+=(--desc "$IN_DESC"); fi
+          python -X utf8 scripts/bili_prep.py "${ARGS[@]}"
+
+      - name: Build uploader (Go)
+        run: cd bili && go build -o "$RUNNER_TEMP/bili_upload" .
+
+      - name: Upload to Bilibili (headless + cookies)
+        id: upload
+        env:
+          OUT_TITLE: ${{ steps.prep.outputs.title }}
+          OUT_VIDEO: ${{ steps.prep.outputs.video_path }}
+          OUT_COVER: ${{ steps.prep.outputs.cover_path }}
+          OUT_COOKIES: ${{ steps.prep.outputs.cookies_path }}
+          OUT_DESC: ${{ steps.prep.outputs.desc_file }}
+          IN_TAGS: ${{ inputs.tags }}
+          IN_VISIBILITY: ${{ inputs.visibility }}
+        run: |
+          set +e
+          export SCREENSHOT_DIR="$RUNNER_TEMP/screenshots"
+          mkdir -p "$SCREENSHOT_DIR"
+          "$RUNNER_TEMP/bili_upload" \
+            --video "$OUT_VIDEO" \
+            --cookies "$OUT_COOKIES" \
+            --cover "$OUT_COVER" \
+            --title "$OUT_TITLE" \
+            --tags "$IN_TAGS" \
+            --desc-file "$OUT_DESC" \
+            --visibility "$IN_VISIBILITY" \
+            --result "$RUNNER_TEMP/bili/result.json"
+          RC=$?
+          echo "bili_upload 退出码: $RC"
+          exit $RC
+
+      - name: Record result to R2
+        if: always()
+        run: |
+          python -X utf8 scripts/bili_result.py --date "${{ inputs.date }}" --file "$RUNNER_TEMP/bili/result.json"
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bilibili-screenshots-${{ inputs.date }}
+          path: ${{ runner.temp }}/screenshots/
+          if-no-files-found: ignore
+          retention-days: 7

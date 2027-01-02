@@ -32,6 +32,10 @@ on:
         description: '片段修改重跑：编辑请求 ID（R2 combine-work/<date>/edits/<id>.json；留空=正常生成）'
         required: false
         default: ''
+      bili_upload:
+        description: '生成并发布后自动上传到B站（true/false，默认 false）'
+        required: false
+        default: 'false'
 
 concurrency:
   group: daily-recap
@@ -431,3 +435,13 @@ jobs:
             out/${{ needs.prep.outputs.date }}/render_report.json
           if-no-files-found: ignore
           retention-days: 3
+
+  # 可选：生成并发布后自动上传 B站（管理页勾选「自动上传到B站」才执行；默认不上传）
+  upload-bilibili:
+    needs: [finish, prep]
+    if: ${{ inputs.bili_upload == 'true' && needs.prep.outputs.clips_count != '0' && needs.prep.outputs.clips_count != '' }}
+    uses: ./.github/workflows/upload-bilibili.yml
+    with:
+      date: ${{ needs.prep.outputs.date }}
+      visibility: public
+    secrets: inherit

@@ -189,17 +189,29 @@ app.get('/api/overview', async (c) => {
     updatedAt: r.updated_at,
     htmlUrl: r.html_url,
   })) || [];
+  const published = [];
+  for (const d of [...(indexJson?.dates || [])].sort().reverse()) {
+    let bili: any = null;
+    try {
+      const bo = await c.env.ASHARE.get(`${PREFIX}/${d}/bili_upload.json`);
+      if (bo) bili = JSON.parse(await bo.text());
+    } catch {
+      bili = null;
+    }
+    published.push({
+      date: d,
+      video: `https://ashare.ldragon.xyz/${PREFIX}/${d}/a_share_recap.mp4`,
+      articleHtml: `https://ashare.ldragon.xyz/${PREFIX}/${d}/article.html`,
+      bili,
+    });
+  }
   return json({
     ok: true,
     index: indexJson,
     dates,
     groups,
     runs,
-    published: [...(indexJson?.dates || [])].sort().reverse().map((d: string) => ({
-      date: d,
-      video: `https://ashare.ldragon.xyz/${PREFIX}/${d}/a_share_recap.mp4`,
-      articleHtml: `https://ashare.ldragon.xyz/${PREFIX}/${d}/article.html`,
-    })),
+    published,
   });
 });
 
@@ -213,7 +225,7 @@ app.post('/api/dispatch', async (c) => {
   const body: any = await c.req.json().catch(() => ({}));
   // 白名单 input
   const inputs: Record<string, string> = {};
-  for (const k of ['date', 'gate_only', 'publish']) {
+  for (const k of ['date', 'gate_only', 'publish', 'bili_upload', 'edit_key']) {
     if (body?.[k] !== undefined && body?.[k] !== null) {
       inputs[k] = String(body[k]);
     }
@@ -395,6 +407,22 @@ app.get('/api/edits/:date', async (c) => {
   return json({ ok: true, edits: items.slice(0, 20) });
 });
 
+// 手动上传到 B站（触发 upload-bilibili.yml）
+app.post('/api/bili/upload', async (c) => {
+  if (!auth(c, c.env)) return json({ ok: false, error: 'unauthorized' }, 401);
+  const body: any = await c.req.json().catch(() => ({}));
+  const date = String(body?.date || '');
+  if (!/^\d{8}$/.test(date)) return json({ ok: false, error: 'bad date' }, 400);
+  const inputs: Record<string, string> = { date, visibility: 'public' };
+  if (body?.title) inputs.title = String(body.title);
+  const res = await github(c.env, '/actions/workflows/upload-bilibili.yml/dispatches', {
+    method: 'POST',
+    body: JSON.stringify({ ref: 'main', inputs }),
+  });
+  const ok = res.status === 204;
+  return json({ ok, status: res.status, date }, ok ? 200 : 502);
+});
+
 app.get('/api/runs', async (c) => {
   if (!auth(c, c.env)) return json({ ok: false, error: 'unauthorized' }, 401);
   const g = await github(c.env, '/actions/workflows/daily-recap.yml/runs?per_page=10');
@@ -558,6 +586,7 @@ th{color:var(--dim);font-weight:600}
       <input id="date" placeholder="YYYYMMDD（留空=今天）" style="width:180px">
       <label><input type="checkbox" id="gateOnly"> 仅交易日判定/预检</label>
       <label><input type="checkbox" id="doPublish"> 上传 R2</label>
+      <label><input type="checkbox" id="biliUpload"> 自动上传B站</label>
       <button id="dispatchBtn">触发运行</button>
       <span class="err" id="dispatchMsg"></span>
     </div>
@@ -647,14 +676,19 @@ async function load(){
     const dates=o.dates||[];
     $('#articleDate').innerHTML=dates.map(d=>\`<option value="\${d}">\${d}</option>\`).join('');
     $('#editDate').innerHTML=dates.map(d=>\`<option value="\${d}">\${d}</option>\`).join('');
-    $('#published').innerHTML=(o.published||[]).map(p=>\`
+    $('#published').innerHTML=(o.published||[]).map(p=>{
+      const bl=p.bili?(p.bili.url?('<a href="'+escHtml(p.bili.url)+'" target="_blank">B站 '+escHtml(p.bili.bvid||'')+'</a>'):'<span class="tag tmp">B站上传失败</span>'):'';
+      return \`
       <div class="item">
         <span class="tag">\${p.date}</span>
         <a href="\${p.video}" target="_blank">播放视频</a>
         <button class="ghost sm" onclick="downloadVideo('\${p.date}')">下载视频</button>
         <a href="\${p.articleHtml}" target="_blank">文字版</a>
+        \${bl}
+        <button class="ghost sm" onclick="uploadBili('\${p.date}')">上传到B站</button>
         <span class="tag mono">\${p.video}</span>
-      </div>\`).join('')||'<div class="sub">暂无发布</div>';
+      </div>\`;
+    }).join('')||'<div class="sub">暂无发布</div>';
   }catch(e){}
 }
 async function dispatch(){
@@ -662,6 +696,7 @@ async function dispatch(){
   const d=$('#date').value.trim();if(d)body.date=d;
   if($('#gateOnly').checked)body.gate_only='true';
   if($('#doPublish').checked)body.publish='true';
+  if($('#biliUpload').checked)body.bili_upload='true';
   const r=await api('/api/dispatch',{method:'POST',body:JSON.stringify(body)});
   $('#dispatchMsg').textContent=r.ok?'已触发':'触发失败（'+r.status+'）';
   setTimeout(()=>{$('#dispatchMsg').textContent='';},4000);
@@ -693,6 +728,12 @@ async function downloadVideo(date){
     document.body.appendChild(a);a.click();a.remove();
     setTimeout(function(){URL.revokeObjectURL(url);},10000);
   }catch(e){alert('下载失败');}
+}
+async function uploadBili(date){
+  if(!confirm('确认将该日期视频上传到B站？（标题「'+date+'」自动生成，封面为视频首帧，简介由 LLM 总结）'))return;
+  const r=await api('/api/bili/upload',{method:'POST',body:JSON.stringify({date:date})});
+  if(r.ok){alert('已触发B站上传任务');load();}
+  else alert('触发失败：'+(r.error||r.status));
 }
 async function retention(){
   if(!confirm('确认只保留最新两个交易日？将删除其余日期。'))return;
