@@ -99,7 +99,6 @@ function CellValue(row: ReviewRow, col: Col, idx: number): string {
 }
 
 export const ReviewView: React.FC<ReviewViewProps> = ({ data, focus, moversReview, progress }) => {
-  const page = 'limitup';
   // 个股复盘叠层：当前解说的个股（按 reveal 顺序；无图个股只解说，不显示叠层）
   const reviewItems = moversReview || [];
   const chartItems = reviewItems.filter((x) => !!x.chart);
@@ -113,6 +112,9 @@ export const ReviewView: React.FC<ReviewViewProps> = ({ data, focus, moversRevie
   const activeItem = activeIdx >= 0 ? reviewItems[activeIdx] : undefined;
   const activeChart = activeItem && activeItem.chart ? activeItem : undefined;
   const activeCode = activeItem?.code || '';
+  // 播报连续多日跌停个股（规则6）时，背景异动股票切到「跌停板」子标签；其余保持「涨停板」
+  const isDownStock = !!activeItem && (activeItem.rule === 6 || (activeItem.rules || []).includes(6));
+  const page = isDownStock ? 'down' : 'limitup';
   let itemOpacity = 0;
   if (activeIdx >= 0) {
     const t0 = reviewItems[activeIdx].reveal ?? 0;
@@ -122,14 +124,19 @@ export const ReviewView: React.FC<ReviewViewProps> = ({ data, focus, moversRevie
     itemOpacity = Math.min(fadeIn, fadeOut);
   }
   // 源程序默认按"封板时间"降序（sortField='sealed'）；点击"连板"表头才切到连板降序。
-  const sortKey = focus.mode === 'sort' ? (focus.sort === 'board' ? 'continuous' : focus.sort) : 'sealed';
-  const activeSortKey = sortKey;
+  // 跌停板页默认按"最后跌停"降序。
+  const sortField =
+    page === 'down'
+      ? 'lastLimitDown'
+      : focus.mode === 'sort' && (focus.sort === 'board' || focus.sort === 'continuous')
+        ? 'continuous'
+        : 'sealed';
+  const activeSortKey = sortField;
   const cols: Col[] = ColsFor(page).map((c): Col => ({
     ...c,
     sortDir: c.sortable ? (c.key === activeSortKey ? ('desc' as const) : undefined) : undefined,
   }));
-  let rows = data.limitUp;
-  // 源程序默认按"封板时间"降序（sortField='sealed'）；点击"连板"表头才切到连板降序。
+  let rows = page === 'down' ? data.down : data.limitUp;
   // 数值列按去后缀数值比较，时间列按 HH:MM:SS 字符串降序，缺失('--'/空)恒排最后。
   const TIME_FIELDS = new Set(['sealed', 'firstSeal', 'lastBroken', 'lastLimitDown', 'firstLimitDown']);
   const sortDesc = (list: typeof data.limitUp, field: string) =>
@@ -149,17 +156,33 @@ export const ReviewView: React.FC<ReviewViewProps> = ({ data, focus, moversRevie
       const bf = parseFloat(String(bv).replace(/[%亿万,\s]/g, '')) || 0;
       return bf - af;
     });
-  const sortField =
-    focus.mode === 'sort' && (focus.sort === 'board' || focus.sort === 'continuous')
-      ? 'continuous'
-      : 'sealed';
-  rows = sortDesc(data.limitUp, sortField);
+  rows = sortDesc(rows, sortField);
+  // 概念图例：涨停板页用后端统计；跌停板页由跌停池行按概念聚合（原数据仅含涨停池口径图例）
+  const plateStats =
+    page === 'down'
+      ? (() => {
+          const m = new Map<string, { plateName: string; count: number; plateReason: string }>();
+          for (const r of data.down) {
+            const p = String(r.plateName || '').trim();
+            if (!p || p === '--') continue;
+            const reason = String(r.analysis || '').trim();
+            const st = m.get(p);
+            if (st) {
+              st.count += 1;
+              if (st.plateReason === '--' && reason) st.plateReason = reason;
+            } else {
+              m.set(p, { plateName: p, count: 1, plateReason: reason || '--' });
+            }
+          }
+          return [...m.values()].sort((a, b) => b.count - a.count);
+        })()
+      : data.plateStats;
   const highlightPlate = focus.mode === 'legend'
-    ? (focus.plate || data.plateStats[0]?.plateName || '')
+    ? (focus.plate || plateStats[0]?.plateName || '')
     : '';
   // 源程序 handlePlateClick：单击概念图例行 → 高亮该行 + 底部原因栏显示【概念名】热点分析
   const hlStat = focus.mode === 'legend'
-    ? data.plateStats.find((p) => p.plateName === highlightPlate)
+    ? plateStats.find((p) => p.plateName === highlightPlate)
     : undefined;
   const reasonText = hlStat ? `【${hlStat.plateName}】${hlStat.plateReason}` : data.reasonText;
 
@@ -172,12 +195,12 @@ export const ReviewView: React.FC<ReviewViewProps> = ({ data, focus, moversRevie
         <div className="toolbar">
           <div className="rv-radio-group">
             {TABS.map((t, i) => {
-              const counts = [rows.length, data.broken.length, data.down.length, data.hot.length];
+              const counts = [data.limitUp.length, data.broken.length, data.down.length, data.hot.length];
               const cls = ['count-limitup', 'count-broken', 'count-down', 'count-hot'][i];
               return (
                 <span
                   key={t}
-                  className={'rv-radio-button' + (i === 0 ? ' active' : '')}
+                  className={'rv-radio-button' + (i === (page === 'down' ? 2 : 0) ? ' active' : '')}
                 >
                   {t} <span className={cls}>({counts[i]})</span>
                 </span>
@@ -307,7 +330,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({ data, focus, moversRevie
               </tr>
             </thead>
             <tbody>
-              {data.plateStats.map((p, i) => {
+              {plateStats.map((p, i) => {
                 const isHL = focus.mode === 'legend' && p.plateName === highlightPlate;
                 return (
                   <tr key={i} className={isHL ? 'current' : ''}>
