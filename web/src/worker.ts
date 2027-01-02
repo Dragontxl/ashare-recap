@@ -650,6 +650,7 @@ async function load(){
       <div class="item">
         <span class="tag">\${p.date}</span>
         <a href="\${p.video}" target="_blank">播放视频</a>
+        <button class="ghost sm" onclick="downloadVideo('\${p.date}')">下载视频</button>
         <a href="\${p.articleHtml}" target="_blank">文字版</a>
         <span class="tag mono">\${p.video}</span>
       </div>\`).join('')||'<div class="sub">暂无发布</div>';
@@ -679,6 +680,18 @@ async function copyArticle(){
   const r=await fetch('/api/article/'+d+'?format='+f,{headers:{'Authorization':'Bearer '+token}});
   const txt=await r.text();
   try{await navigator.clipboard.writeText(txt);alert('已复制');}catch(e){alert('复制失败');}
+}
+async function downloadVideo(date){
+  try{
+    const r=await fetch('/api/stream/'+date,{headers:{'Authorization':'Bearer '+token}});
+    if(!r.ok){alert('下载失败 HTTP '+r.status);return;}
+    const blob=await r.blob();
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;a.download='a_share_recap_'+date+'.mp4';
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(function(){URL.revokeObjectURL(url);},10000);
+  }catch(e){alert('下载失败');}
 }
 async function retention(){
   if(!confirm('确认只保留最新两个交易日？将删除其余日期。'))return;
