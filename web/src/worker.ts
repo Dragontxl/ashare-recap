@@ -176,7 +176,8 @@ app.get('/api/overview', async (c) => {
     }
   }
   const groups = await listObjects(c.env);
-  const dates = Object.keys(groups).sort();
+  // 日期越新越靠上（降序）
+  const dates = Object.keys(groups).sort().reverse();
   const g = await github(c.env, '/actions/workflows/daily-recap.yml/runs?per_page=10');
   const runs = g?.body?.workflow_runs?.map((r: any) => ({
     id: r.id,
@@ -194,7 +195,7 @@ app.get('/api/overview', async (c) => {
     dates,
     groups,
     runs,
-    published: (indexJson?.dates || []).map((d: string) => ({
+    published: [...(indexJson?.dates || [])].sort().reverse().map((d: string) => ({
       date: d,
       video: `https://ashare.ldragon.xyz/${PREFIX}/${d}/a_share_recap.mp4`,
       articleHtml: `https://ashare.ldragon.xyz/${PREFIX}/${d}/article.html`,
