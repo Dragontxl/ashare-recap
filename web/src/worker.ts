@@ -63,6 +63,7 @@ async function github(env: Env, path: string, init?: RequestInit): Promise<any> 
       Authorization: `Bearer ${token}`,
       Accept: 'application/vnd.github+json',
       'Content-Type': 'application/json',
+      'User-Agent': 'ashare-recap-admin',
       ...(init?.headers || {}),
     },
   });
@@ -235,7 +236,7 @@ app.post('/api/dispatch', async (c) => {
     body: JSON.stringify({ ref: 'main', inputs }),
   });
   const ok = res.status === 204;
-  return json({ ok, status: res.status, inputs }, ok ? 200 : 502);
+  return json({ ok, status: res.status, inputs, message: res.body?.message || '' }, ok ? 200 : 502);
 });
 
 // ---------------- 片段修改重跑 ----------------
@@ -420,7 +421,7 @@ app.post('/api/bili/upload', async (c) => {
     body: JSON.stringify({ ref: 'main', inputs }),
   });
   const ok = res.status === 204;
-  return json({ ok, status: res.status, date }, ok ? 200 : 502);
+  return json({ ok, status: res.status, date, message: res.body?.message || '' }, ok ? 200 : 502);
 });
 
 app.get('/api/runs', async (c) => {
@@ -731,7 +732,7 @@ async function uploadBili(date){
   if(!confirm('确认将该日期视频上传到B站？（标题「'+date+'」自动生成，封面为视频首帧，简介由 LLM 总结）'))return;
   const r=await api('/api/bili/upload',{method:'POST',body:JSON.stringify({date:date})});
   if(r.ok){alert('已触发B站上传任务');load();}
-  else alert('触发失败：'+(r.error||r.status));
+  else alert('触发失败：'+(r.error||r.status)+(r.message?('\n'+r.message):''));
 }
 async function retention(){
   if(!confirm('确认只保留最新两个交易日？将删除其余日期。'))return;
