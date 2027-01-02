@@ -585,7 +585,6 @@ th{color:var(--dim);font-weight:600}
     <div class="row">
       <input id="date" placeholder="YYYYMMDD（留空=今天）" style="width:180px">
       <label><input type="checkbox" id="gateOnly"> 仅交易日判定/预检</label>
-      <label><input type="checkbox" id="doPublish"> 上传 R2</label>
       <label><input type="checkbox" id="biliUpload"> 自动上传B站</label>
       <button id="dispatchBtn">触发运行</button>
       <span class="err" id="dispatchMsg"></span>
@@ -695,7 +694,6 @@ async function dispatch(){
   const body={};
   const d=$('#date').value.trim();if(d)body.date=d;
   if($('#gateOnly').checked)body.gate_only='true';
-  if($('#doPublish').checked)body.publish='true';
   if($('#biliUpload').checked)body.bili_upload='true';
   const r=await api('/api/dispatch',{method:'POST',body:JSON.stringify(body)});
   $('#dispatchMsg').textContent=r.ok?'已触发':'触发失败（'+r.status+'）';
