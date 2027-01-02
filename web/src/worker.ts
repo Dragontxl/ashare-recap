@@ -732,7 +732,7 @@ async function uploadBili(date){
   if(!confirm('确认将该日期视频上传到B站？（标题「'+date+'」自动生成，封面为视频首帧，简介由 LLM 总结）'))return;
   const r=await api('/api/bili/upload',{method:'POST',body:JSON.stringify({date:date})});
   if(r.ok){alert('已触发B站上传任务');load();}
-  else alert('触发失败：'+(r.error||r.status)+(r.message?('\n'+r.message):''));
+  else alert('触发失败：'+(r.error||r.status)+(r.message?('\\n'+r.message):''));
 }
 async function retention(){
   if(!confirm('确认只保留最新两个交易日？将删除其余日期。'))return;
