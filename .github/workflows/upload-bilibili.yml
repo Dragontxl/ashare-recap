@@ -2,7 +2,7 @@ name: 上传B站
 
 # 手动上传（管理页 / GitHub 页面）或 daily-recap 自动上传（bili_upload=true 时调用）。
 # 视频来自 R2 combine/<date>/a_share_recap.mp4；Cookie 复用 one_minute_recap/.bili_cookies.json；
-# 封面为视频首帧；简介由 LLM 根据当日文字稿总结；其余设置（标签/分区资讯/AI声明/可见性）与 one_minute_recap 一致。
+# 封面为视频第5秒帧；简介由 LLM 根据当日文字稿总结；其余设置（标签/分区资讯/AI声明/可见性）与 one_minute_recap 一致。
 on:
   workflow_dispatch:
     inputs:
@@ -117,7 +117,7 @@ jobs:
       - name: Python deps
         run: pip install -r requirements.txt
 
-      - name: Prep (下载视频/Cookie/文字稿 + 首帧封面 + LLM 简介)
+      - name: Prep (下载视频/Cookie/文字稿 + 第5秒帧封面 + LLM 简介)
         id: prep
         env:
           IN_DATE: ${{ inputs.date }}

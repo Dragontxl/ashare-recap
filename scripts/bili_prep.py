@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B站上传前置准备：从 R2 下载视频/Cookie/文字稿，生成标题、封面（视频首帧）、LLM 简介。
+"""B站上传前置准备：从 R2 下载视频/Cookie/文字稿，生成标题、封面（视频第5秒帧）、LLM 简介。
 
 用法（CI / 本地调试）：
     python scripts/bili_prep.py --date 20261231 --out-dir /tmp/bili \
@@ -7,7 +7,7 @@
         [--cookies-key one_minute_recap/.bili_cookies.json]
 
 产物（--out-dir 下）：
-    video.mp4 / cover.png（视频首帧）/ .bili_cookies.json / desc.txt / meta.json
+    video.mp4 / cover.png（视频第5秒帧）/ .bili_cookies.json / desc.txt / meta.json
 GITHUB_OUTPUT（若设置）：title / video_path / cover_path / cookies_path / desc_file
 """
 from __future__ import annotations
@@ -117,14 +117,18 @@ def llm_summary(title: str, article_md: str) -> str:
     return f"{title}。{fallback}……\n\n{DISCLAIMER}"
 
 
-def extract_first_frame(video: Path, cover: Path) -> None:
+COVER_AT_SEC = 5
+
+
+def extract_cover_frame(video: Path, cover: Path, at_sec: float = COVER_AT_SEC) -> None:
+    """提取视频第 at_sec 秒的帧作为封面（视频首页为黑屏，取第5秒画面）。"""
     cover.parent.mkdir(parents=True, exist_ok=True)
     res = subprocess.run(
-        ["ffmpeg", "-y", "-i", str(video), "-frames:v", "1", str(cover)],
+        ["ffmpeg", "-y", "-ss", f"{at_sec}", "-i", str(video), "-frames:v", "1", str(cover)],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     if res.returncode != 0 or not cover.exists():
-        raise SystemExit(f"封面（视频首帧）提取失败: {res.stderr[-400:]}")
+        raise SystemExit(f"封面（视频第{at_sec}秒帧）提取失败: {res.stderr[-400:]}")
 
 
 def _write_github_output(pairs: dict[str, str]) -> None:
@@ -164,8 +168,8 @@ def main() -> int:
     print(f"[bili] Cookie 已下载: {cookies_path}", flush=True)
 
     cover_path = out_dir / "cover.png"
-    extract_first_frame(video_path, cover_path)
-    print(f"[bili] 封面（视频首帧）: {cover_path} ({cover_path.stat().st_size}B)", flush=True)
+    extract_cover_frame(video_path, cover_path)
+    print(f"[bili] 封面（视频第{COVER_AT_SEC}秒帧）: {cover_path} ({cover_path.stat().st_size}B)", flush=True)
 
     if args.desc.strip():
         desc = args.desc.strip()
